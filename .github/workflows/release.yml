@@ -19,6 +19,10 @@ jobs:
           v="${GITHUB_REF_NAME#v}"
           awk -v v="$v" 'index($0,"## ["v"]")==1{f=1;next} /^## \[/{f=0} f' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "Siehe CHANGELOG.md" > notes.md
-      - run: gh release create "$GITHUB_REF_NAME" --title "Ruderradar $GITHUB_REF_NAME" --notes-file notes.md
+      # Wurde der Release schon auf github.com angelegt (das erzeugt den Tag), nur den Text setzen.
+      - run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            && gh release edit "$GITHUB_REF_NAME" --title "Ruderradar $GITHUB_REF_NAME" --notes-file notes.md \
+            || gh release create "$GITHUB_REF_NAME" --title "Ruderradar $GITHUB_REF_NAME" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}

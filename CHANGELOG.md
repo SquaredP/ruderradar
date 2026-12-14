@@ -5,6 +5,12 @@ Für Nutzer formulierte Neuerungen stehen in [RELEASE_NOTES.md](RELEASE_NOTES.md
 
 ## [Unreleased]
 
+### Geändert
+- Schiffsdaten (`ships.json`) kommen aus dem Branch `data` des [Schiffsradars](https://github.com/SquaredP/schiffsradar); das Ruderradar sammelt nicht mehr selbst
+
+### Entfernt
+- Eigener Sammler (`collector/`, `regions.json`) und Workflow `data.yml`; damit entfällt auch das Secret `AISSTREAM_API_KEY`
+
 ## [0.1.0] - 2026-12-14
 
 ### Hinzugefügt

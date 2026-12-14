@@ -1,0 +1,1976 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f2f5f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#13181c" media="(prefers-color-scheme: dark)">
+<title>Ruderradar</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="icon-512.png" type="image/png" sizes="512x512">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap">
+<style>
+/* Layout wie beim Zugradar: Karte füllt den Schirm; oben Ort + Filterchips, unten Reiter und ein Blatt. */
+:root{
+  --bg:#f2f5f6; --surface:#ffffff; --line:#d3dbde; --fg:#152024; --muted:#5a6a70;
+  --fracht:#1f64a8; --tanker:#b23a2e; --fahrgast:#1f8a4c; --dienst:#b86f06; --sonst:#7656a8;
+  --late:#c8202f; --ontime:#1f8a4c; --focus:#0b6bcb; --pegel:#0a7e8c; --hafen:#2f4f8f; --club:#a8541a; --lock:#6a3fa0; --regatta:#c2185b; --go:#1f8a4c; --warn:#c98a00; --stop:#c8202f;
+  --ui:"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --sign:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#13181c; --surface:#1c2328; --line:#323c42; --fg:#e8eef0; --muted:#97a6ab;
+  --fracht:#78b4ee; --tanker:#f0796c; --fahrgast:#55c486; --dienst:#e5a84a; --sonst:#b89ce2;
+  --late:#f0616c; --ontime:#55c486; --focus:#7db8f5; --pegel:#4cc3d1; --hafen:#9db8ee; --club:#f0a96b; --lock:#c0a3ee; --regatta:#f48fb1; --go:#55c486; --warn:#f0c04a; --stop:#f0616c; color-scheme:dark;
+}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:15px/1.35 var(--ui);overflow:hidden;-webkit-tap-highlight-color:transparent}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--focus)}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+[hidden]{display:none!important}
+.num{font-variant-numeric:tabular-nums}
+
+#app{position:fixed;inset:0;display:flex;flex-direction:column}
+#map{flex:1;min-height:0;background:var(--bg);z-index:0}
+
+.top{position:absolute;z-index:500;left:0;right:0;top:0;display:flex;flex-direction:column;gap:8px;
+  padding:calc(8px + env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) 0 max(12px,env(safe-area-inset-left,0px));pointer-events:none}
+.top>*{pointer-events:auto}
+.bar{display:flex;gap:8px}
+/* kleines × im Feld „Mein Ort“: Ort zurücksetzen */
+.stwrap{flex:1;min-width:0;position:relative;display:flex}
+.stwrap .station{padding-right:46px}
+.stx{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:34px;height:34px;border-radius:50%;border:0;background:none;color:var(--muted);font:400 24px/1 var(--ui);padding:0;display:grid;place-items:center}
+.stx:active{background:var(--line)}
+.stx[hidden]{display:none}
+.station{flex:1;min-width:0;display:flex;align-items:baseline;gap:8px;text-align:left;background:var(--surface);
+  border:1px solid var(--line);border-radius:10px;padding:9px 12px;box-shadow:0 2px 8px rgba(0,0,0,.12)}
+.station small{color:var(--muted);font-size:12px;letter-spacing:.04em;text-transform:uppercase;flex:none}
+.station b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.icon{flex:none;width:44px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.12);display:grid;place-items:center}
+.icon svg{width:20px;height:20px;stroke:var(--fg);fill:none;stroke-width:2}
+.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:4px}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;display:flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:999px;
+  padding:6px 11px;font-weight:500;box-shadow:0 1px 4px rgba(0,0,0,.1);white-space:nowrap}
+.chip i{width:10px;height:10px;border-radius:50%;background:var(--c);opacity:.35}
+.chip[aria-pressed="true"]{border-color:var(--c)}
+.chip[aria-pressed="true"] i{opacity:1}
+.chip[aria-pressed="false"]{color:var(--muted)}
+.chip.still{--c:var(--muted)}
+.chip.still i{border-radius:50%;background:none;border:2px solid var(--c)}
+.chip[aria-expanded="true"]{border-color:var(--fg)}
+.lay{display:none}
+@media (max-width:600px){.lay{display:flex}.layc{display:none}}
+.menu{max-height:60dvh;overflow-y:auto;align-self:flex-start;max-width:100%;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 4px 16px rgba(0,0,0,.22);padding:6px 4px;min-width:220px}
+.menu h3{margin:4px 10px 2px;font:600 12px/1.2 var(--ui);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.menu label{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;cursor:pointer}
+.menu i.ring{background:none!important;border:2px solid var(--muted)}
+.menu label i{width:12px;height:12px;border-radius:50%;background:var(--c)}
+.menu input{width:18px;height:18px;margin:0}
+.menu .hint{margin:4px 10px 6px;font-size:12px;max-width:260px}
+.menu .all{display:flex;gap:8px;padding:4px 10px 6px}
+.menu .all button{background:none;border:0;padding:4px 0;color:var(--focus);font-weight:500}
+.pgm{position:absolute;left:0;top:0}
+.pgm span{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;gap:4px;background:var(--surface);color:var(--fg);border:1.5px solid var(--pegel);
+  border-radius:4px;padding:2px 5px;font:700 12px/1 var(--sign);white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.pgm span::before{content:"";width:7px;height:7px;background:var(--pegel);transform:rotate(45deg);flex:none}
+.pgm span.dot{padding:4px}.pgm span.dot::before{margin:0}
+.hfm{position:absolute;left:0;top:0}
+.hfm span{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;gap:4px;background:var(--surface);color:var(--fg);border:1.5px solid var(--hafen);
+  border-radius:7px;padding:2px 6px;font:700 11px/1.1 var(--sign);white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.hfm span::before{content:"⚓";color:var(--hafen);font-size:12px}
+.hfm span.dot{padding:3px 4px}.hfm span.dot b{display:none}
+.pom{position:absolute;left:0;top:0}
+.pom span{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;gap:4px;background:var(--surface);color:var(--fg);border:1.5px solid var(--pc);
+  border-radius:7px;padding:2px 6px;font:700 11px/1.1 var(--sign);white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.pom span::before{content:attr(data-i);font-size:12px}
+.pom span.dot{padding:3px 4px}.pom span.dot b{display:none}
+.pom.club span{--pc:var(--club)}.pom.lock span{--pc:var(--lock)}
+.wikibox{margin:12px 0 0;font-size:14px;line-height:1.45}.wikibox small{display:block;color:var(--muted);margin-top:4px}
+.lineq{flex:none;font-size:16px;width:130px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px 11px;box-shadow:0 1px 4px rgba(0,0,0,.1)}
+.status{align-self:flex-start;max-width:100%;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:2px 8px;font-size:12px;color:var(--muted)}
+.status.err{color:var(--late);border-color:var(--late)}
+.track{align-self:flex-start;max-width:100%;display:flex;background:var(--surface);border:1px solid var(--line);border-radius:999px;box-shadow:0 1px 4px rgba(0,0,0,.12);overflow:hidden}
+.tbtn{min-width:0;background:none;border:0;padding:9px 4px 9px 14px;font:600 14px/1.2 var(--ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.tbtn::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);margin-right:8px}
+.tstop{flex:none;background:none;border:0;padding:0 14px;font-size:22px;line-height:1;color:var(--muted)}
+.news{align-self:flex-start;max-width:100%;display:flex;align-items:center;gap:2px;background:var(--surface);border:1px solid var(--focus);border-radius:999px;box-shadow:0 1px 4px rgba(0,0,0,.12);font-size:13px;overflow:hidden}
+.news button{background:none;border:0;padding:6px 10px;color:var(--fg);text-align:left;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.news b{color:var(--focus);font-weight:600}
+.news .nx{color:var(--muted);padding:6px 12px 6px 6px}
+.newsbox h3{font:600 15px/1.2 var(--ui);margin:14px 0 4px}
+.newsbox h3:first-child{margin-top:0}
+.newsbox ul{margin:0;padding-left:18px}.newsbox li{margin:3px 0}
+.newslink{margin-top:14px;align-self:flex-start;background:none;border:0;padding:6px 0;color:var(--focus);text-decoration:underline;font-weight:500}
+
+/* Schiffe auf der Karte: Pfeil in Fahrtrichtung, liegende Schiffe als Kreis, Name ab Zoom 13 */
+.sm{position:absolute;left:0;top:0}
+.sm::after{content:"";position:absolute;left:-15px;top:-15px;width:30px;height:30px}
+.sm svg{position:absolute;left:-8px;top:-10px;width:16px;height:20px;overflow:visible;transform-origin:50% 50%}
+.sm.still svg{left:-6px;top:-6px;width:12px;height:12px}
+.sm path,.sm circle{fill:var(--c);stroke:var(--surface);stroke-width:1.6;stroke-linejoin:round}
+.sm.old path,.sm.old circle{fill:var(--surface);stroke:var(--c);stroke-dasharray:2.5 2}
+.sm b{position:absolute;left:12px;top:-10px;font:700 12px/1 var(--sign);letter-spacing:.02em;padding:3px 5px;border-radius:4px;color:#fff;background:var(--c);
+  border:1.5px solid var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.3);white-space:nowrap}
+.sm.old b{background:var(--surface);color:var(--c);border:1.5px dashed var(--c)}
+.sm.sel::before{content:"";position:absolute;left:-17px;top:-17px;width:34px;height:34px;border-radius:50%;border:3px solid var(--focus);box-sizing:border-box}
+.sm.sel b{font-size:14px;z-index:2}
+.c-pegel{--c:var(--pegel)}
+.c-hafen{--c:var(--hafen)}
+.c-club{--c:var(--club)}
+.c-lock{--c:var(--lock)}
+.c-regatta{--c:var(--regatta)}
+.rowbox{border:1px solid var(--line,#8884);border-radius:12px;padding:10px 12px;margin:0 0 10px}
+.rowbox .amp{display:flex;align-items:center;gap:10px;font-weight:700;font-size:1.05em}
+.rowbox .amp i{width:16px;height:16px;border-radius:50%;flex:none;background:var(--a)}
+.rowbox ul{margin:6px 0 0;padding-left:18px}.rowbox li{margin:2px 0}
+.rowbox dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:8px 0 0}.rowbox dt{opacity:.7}.rowbox dd{margin:0}
+.regm{display:inline-flex;align-items:center;gap:3px;transform:translate(-50%,-50%);background:var(--regatta);color:#fff;border-radius:8px;padding:2px 6px;font:600 12px/1.3 system-ui;white-space:nowrap;box-shadow:0 1px 3px #0005}
+
+.c-fracht{--c:var(--fracht)} .c-tanker{--c:var(--tanker)} .c-fahrgast{--c:var(--fahrgast)} .c-dienst{--c:var(--dienst)} .c-sonst{--c:var(--sonst)}
+@media (prefers-color-scheme:dark){.sm b{color:#101416}}
+.rlab{background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.18);
+  font:600 13px/1.2 var(--sign);padding:2px 7px;white-space:nowrap}
+.rlab.dest{border-color:var(--c);color:var(--c)}
+.rlab:before{display:none}
+.leaflet-container{font-family:var(--ui);background:var(--bg)}
+.leaflet-control-attribution{font-size:10px;background:color-mix(in srgb,var(--surface) 80%,transparent)!important;color:var(--muted)}
+.leaflet-control-attribution a{color:var(--muted)}
+.me{width:14px;height:14px;border-radius:50%;background:var(--focus);border:3px solid var(--surface);box-shadow:0 0 0 2px var(--focus);transform:translate(-50%,-50%);position:absolute}
+.pin{position:absolute;width:18px;height:18px;transform:translate(-50%,-50%);border-radius:50%;border:3px solid var(--fg);background:var(--surface);box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.pin::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--fg)}
+
+/* Blatt */
+.sheet{position:relative;z-index:600;background:var(--surface);border-top:1px solid var(--line);max-height:62dvh;display:flex;flex-direction:column;
+  box-shadow:0 -6px 18px rgba(0,0,0,.14);padding:0 max(14px,env(safe-area-inset-right,0px)) 0 max(14px,env(safe-area-inset-left,0px))}
+.sheet header{display:flex;align-items:center;gap:10px;padding:12px 0 8px}
+.sheet header h2{flex:1;min-width:0;margin:0;font:600 17px/1.2 var(--ui);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sheet header h2 span{color:var(--muted);font-weight:400}
+.x{background:none;border:1px solid var(--line);border-radius:8px;padding:5px 10px;color:var(--muted)}
+.body{overflow-y:auto;min-height:0;padding-bottom:12px;display:flex;flex-direction:column;gap:10px}
+.badge{flex:none;font:700 15px/1 var(--sign);letter-spacing:.02em;padding:5px 7px;border-radius:5px;background:var(--c);color:#fff;white-space:nowrap;max-width:62vw;overflow:hidden;text-overflow:ellipsis}
+@media (prefers-color-scheme:dark){.badge{color:#101416}}
+.nowrow{display:flex;gap:12px;align-items:center;justify-content:space-between}
+.now{font-weight:500;min-width:0;flex:1}
+.now small{display:block;color:var(--muted);font-weight:400}
+.speed{flex:none;text-align:right;font:700 30px/1 var(--sign);letter-spacing:.01em}
+.speed small{display:block;margin-top:3px;font:500 11px/1.2 var(--ui);color:var(--muted);letter-spacing:0}
+.late{color:var(--late);font-weight:600} .ok{color:var(--ontime);font-weight:600}
+.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-weight:500}
+.btn[aria-pressed="true"]{background:var(--fg);color:var(--surface);border-color:var(--fg)}
+.btn.pri{background:var(--fg);color:var(--surface);border-color:var(--fg)}
+.btn:disabled{opacity:.6}
+.field{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
+.favbox{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:10px}
+.favbox p{flex:1;min-width:12em;margin:0;color:var(--muted);font-size:13px}
+.facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:5px 14px;margin:0}
+.facts dt{color:var(--muted)}
+.facts dd{margin:0;overflow-wrap:anywhere}
+.links{display:flex;flex-wrap:wrap;gap:14px;font-size:14px}
+
+.rows{list-style:none;margin:0;padding:0}
+.rows li{border-top:1px solid var(--line)}
+.row{width:100%;display:grid;grid-template-columns:58px auto minmax(0,1fr) auto;gap:10px;align-items:center;text-align:left;background:none;border:0;padding:9px 0}
+.row .t{font:600 15px/1.1 var(--ui)}
+.row .t small{display:block;font-weight:600;font-size:12px;color:var(--muted);white-space:nowrap}
+.row .t small.now{color:var(--ontime)}
+.row .d{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .d small{display:block;color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis}
+.row .g{color:var(--muted);font-size:13px;white-space:nowrap}
+.sub{margin:2px 0 -4px;font:600 12px/1 var(--ui);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.hint{color:var(--muted);margin:0}
+.check{display:flex;gap:8px;align-items:center}
+.pegel{display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 12px;text-decoration:none;color:var(--fg)}
+.pegel b{font:700 26px/1 var(--sign)}
+.pegel small{display:block;color:var(--muted)}
+.fav{border-top:1px solid var(--line);padding:10px 0;display:flex;align-items:center;gap:8px}
+.fav .open{flex:1;min-width:0;display:flex;align-items:center;gap:10px;background:none;border:0;padding:0;text-align:left}
+.fav .open p{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fav .open p small{display:block;color:var(--muted)}
+
+nav{position:relative;z-index:600;display:grid;grid-template-columns:repeat(3,1fr);background:var(--surface);border-top:1px solid var(--line);
+  padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{background:none;border:0;padding:11px 4px 10px;font-weight:500;color:var(--muted);border-top:3px solid transparent}
+nav button[aria-current="true"]{color:var(--fg);border-top-color:var(--fg)}
+/* Handy: Detailblatt in drei Stufen (kompakt, halb, voll) per Ziehgriff; solange es offen ist, geben Filterleiste und Statuszeile der Karte den Platz zurück */
+.sheet .grab{display:none}
+@media not all and (min-width:900px) and (min-height:520px) and (orientation:landscape){
+  .sheet{transition:max-height .22s ease}
+  .sheet[data-snap=peek]{max-height:max(34dvh,190px)}
+  .sheet[data-snap=full]{max-height:88dvh}
+  .sheet .grab{display:block;width:100%;height:22px;margin:0;padding:0;background:none;border:0;touch-action:none;flex:none}
+  .sheet .grab span{display:block;width:40px;height:4px;border-radius:2px;background:var(--line);margin:9px auto 0}
+  .sheet header{padding-top:2px}
+  #app:has(.sheet:not([hidden])) .chips,#app:has(.sheet:not([hidden])) .status{display:none}
+}
+/* Notebook und iPad im Querformat: Detailblatt rechts neben der Karte statt darunter, damit die Karte die volle Höhe behält */
+@media (min-width:900px) and (min-height:520px) and (orientation:landscape){
+  #app{display:grid;grid-template-columns:minmax(0,1fr) clamp(360px,34vw,460px);grid-template-rows:minmax(0,1fr) auto}
+  #map,.top{grid-column:1/-1;grid-row:1}
+  nav{grid-column:1/-1;grid-row:2}
+  .sheet{grid-column:2;grid-row:1;max-height:none;min-height:0;border-top:0;border-left:1px solid var(--line);box-shadow:-6px 0 18px rgba(0,0,0,.14)}
+  #app:has(.sheet:not([hidden])) #map,#app:has(.sheet:not([hidden])) .top{grid-column:1}
+  .top .bar{max-width:560px}
+  .badge{max-width:30vw}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top">
+    <div class="bar">
+      <div class="stwrap"><button class="station" id="placeBtn" type="button"><small>Mein Ort</small><b id="placeName">wählen</b></button><button class="stx" id="placeClear" type="button" aria-label="Ort zurücksetzen" hidden>×</button></div>
+      <button class="icon" id="locBtn" type="button" aria-label="Karte auf meinen Standort zentrieren">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+      </button>
+    </div>
+    <div class="chips" id="chips">
+      <button class="chip" id="typeBtn" type="button" aria-haspopup="true" aria-expanded="false"><span id="typeTxt">Typen</span> ▾</button>
+      <button class="chip lay" id="layBtn" type="button" aria-haspopup="true" aria-expanded="false"><span id="layTxt">Ebenen</span> ▾</button>
+      <button class="chip layc c-sonst" id="seaChip" type="button" aria-pressed="true"><i></i>Zeichen</button>
+      <button class="chip layc c-pegel" id="pegelChip" type="button"><i></i>Pegel</button>
+      <button class="chip layc c-hafen" id="portChip" type="button" aria-pressed="true"><i></i>Häfen</button>
+      <button class="chip layc c-club" id="clubChip" type="button" aria-pressed="true"><i></i>Vereine</button>
+      <button class="chip layc c-lock" id="lockChip" type="button" aria-pressed="true"><i></i>Schleusen</button>
+      <button class="chip layc c-regatta" id="regChip" type="button" aria-pressed="true"><i></i>Regatten</button>
+      <input class="lineq" id="shipQ" type="search" placeholder="Name oder MMSI" enterkeyhint="search" autocomplete="off" aria-label="Nach Schiffsname oder MMSI filtern">
+    </div>
+    <div class="menu" id="menu" hidden></div>
+    <div class="status num" id="status" role="status">Lade Schiffe …</div>
+    <div class="news" id="hint" hidden><button id="hintOpen" type="button"><b>Hinweis: </b>Schiffe erscheinen ab Zoom 11 (ca. 20 km Umkreis) und werden nur für den sichtbaren Ausschnitt geladen.</button><button class="nx" id="hintX" type="button" aria-label="Hinweis schließen">×</button></div>
+    <div class="news" id="news" hidden><button id="newsOpen" type="button"></button><button class="nx" id="newsX" type="button" aria-label="Hinweis schließen">×</button></div>
+    <div class="track" id="track" hidden><button class="tbtn" id="trackOpen" type="button" aria-label="Verfolgtes Schiff anzeigen"></button><button class="tstop" id="trackStop" type="button" aria-label="Verfolgung beenden">×</button></div>
+  </div>
+
+  <div id="map"></div>
+
+  <section class="sheet" id="sheet" hidden data-snap="half">
+    <button class="grab" id="shGrab" type="button" aria-label="Blatt größer oder kleiner machen"><span></span></button>
+    <header><span class="badge" id="shBadge" hidden></span><h2 id="shTitle"></h2><button class="x" id="shClose" type="button">Schließen</button></header>
+    <div class="body" id="shBody"></div>
+  </section>
+
+  <nav>
+    <button type="button" data-tab="map" aria-current="true">Karte</button>
+    <button type="button" data-tab="pass">Mein Ort</button>
+    <button type="button" data-tab="fav">Meine Schiffe</button>
+  </nav>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+/* ===== PURE ===== */
+const CATS={fracht:'Fracht',tanker:'Tanker',fahrgast:'Fahrgast',dienst:'Dienst · Schlepper',sonst:'Sport · Sonstige'};
+const CAT_ORDER=['fracht','tanker','fahrgast','dienst','sonst'];
+/* AIS-Schiffstyp (Nachricht 5/24) -> Kategorie */
+function catOf(t){
+  t=+t||0;
+  if(t>=60&&t<=69)return 'fahrgast';
+  if(t>=70&&t<=79)return 'fracht';
+  if(t>=80&&t<=89)return 'tanker';
+  if((t>=31&&t<=35)||(t>=50&&t<=59))return 'dienst';
+  return 'sonst';
+}
+function typeLabel(t){
+  t=+t||0;
+  const fixed={30:'Fischereifahrzeug',31:'Schleppverband',32:'Schleppverband (groß)',33:'Baggerarbeiten',34:'Taucharbeiten',35:'Militär',
+    36:'Segelschiff',37:'Sportboot',50:'Lotsenfahrzeug',51:'Seenotrettung',52:'Schlepper',53:'Hafenversorger',54:'Umweltschutz',
+    55:'Behörde / Polizei',58:'Sanitätsfahrzeug',59:'Sonderfahrzeug'};
+  if(fixed[t])return fixed[t];
+  if(t>=20&&t<=29)return 'Bodeneffektfahrzeug';
+  if(t>=40&&t<=49)return 'Schnellfahrzeug';
+  if(t>=60&&t<=69)return 'Fahrgastschiff';
+  if(t>=70&&t<=79)return 'Frachtschiff';
+  if(t>=80&&t<=89)return 'Tanker';
+  if(t>=90&&t<=99)return 'Sonstiges Schiff';
+  return 'Typ unbekannt';
+}
+const NAV={0:'In Fahrt',1:'Vor Anker',2:'Manövrierunfähig',3:'Manövrierbehindert',4:'Tiefgangbehindert',5:'Festgemacht',6:'Auf Grund',
+  7:'Beim Fischen',8:'Unter Segel',11:'Schleppverband',12:'Schubverband',14:'Notsignal (AIS-SART)'};
+const KN=0.514444;               // Knoten -> m/s
+const EXTRAP_RIVER=600;           // am Fluss entlang bis 10 min fortschreiben
+const AHEAD_RIVER=1800;           // Kurslinie am Fluss: 30 min
+const EXTRAP_MAX=90;              // Position höchstens 90 s fortschreiben (in Flussbögen wäre mehr Land statt Wasser)
+const AHEAD=180;                  // Kurslinie voraus: 3 Minuten, weiter wäre in Flussbögen geraten
+const STALE=1200;                 // ab 20 min ohne Meldung gestrichelt
+function dist(a,b){const k=Math.cos((a[0]+b[0])*Math.PI/360);const dy=(a[0]-b[0])*111320,dx=(a[1]-b[1])*111320*k;return Math.sqrt(dx*dx+dy*dy);}
+function bearing(a,b){const k=Math.cos((a[0]+b[0])*Math.PI/360);const dy=b[0]-a[0],dx=(b[1]-a[1])*k;return(Math.atan2(dx,dy)*180/Math.PI+360)%360;}
+function project(p,brg,m){const r=brg*Math.PI/180;return[p[0]+m*Math.cos(r)/111320,p[1]+m*Math.sin(r)/(111320*Math.cos(p[0]*Math.PI/180))];}
+function angDiff(a,b){const d=Math.abs(a-b)%360;return d>180?360-d:d;}
+function isStill(s){return s.st===1||s.st===5||s.st===6||s.sog==null||s.sog<0.5;}
+function courseOf(s){return s.cog!=null?s.cog:s.hdg!=null?s.hdg:null;}
+/* ---- Wasserwege (OpenStreetMap): Schiffe und Kurslinie folgen dem Flussverlauf ---- */
+/* Overpass: mehrere öffentliche Server nacheinander probieren (einzelne sind oft überlastet) */
+const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+async function overpass(q){
+  /* Gestaffelt: Server 1 sofort, Server 2 nach 4 s, Server 3 nach 8 s (falls bis dahin keiner geantwortet hat). Der erste brauchbare Treffer gewinnt. */
+  const ctl=OVERPASS.map(()=>new AbortController());
+  return new Promise((resolve,reject)=>{
+    let open=OVERPASS.length,done=false,last;
+    const fail=e=>{last=e;if(--open===0&&!done)reject(last);};
+    OVERPASS.forEach((u,i)=>setTimeout(async()=>{
+      if(done){fail(new Error('skip'));return;}
+      const t=setTimeout(()=>ctl[i].abort(),40000);
+      try{
+        const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q),signal:ctl[i].signal});
+        clearTimeout(t);
+        if(r.ok&&!done){done=true;ctl.forEach((c,j)=>{if(j!==i)c.abort();});resolve(r);return;}
+        fail(new Error(r.status));
+      }catch(e){clearTimeout(t);fail(e);}
+    },i*4000));
+  });
+}
+let WN=null,wver=0,wState='lädt';   // WN: {nodes:Map(id->{ll,nb:[id]}), edges:[[idA,idB]]}
+function buildNet(els){
+  const nodes=new Map(),meta=new Map();
+  for(const w of els){
+    if(!w.nodes||!w.geometry||w.nodes.length!==w.geometry.length)continue;
+    const tg=w.tags||{},cm=String(tg.cemt||''),cl=/^VII/.test(cm)?7:/^VI/.test(cm)?6:/^V/.test(cm)?5:/^IV/.test(cm)?4:/^III/.test(cm)?3:0;
+    const info={n:tg.name||'',r:cl+(tg.waterway==='river'?1:0)};
+    for(let i=0;i<w.nodes.length;i++){
+      const g=w.geometry[i];if(!g)continue;
+      const id=w.nodes[i];let n=nodes.get(id);
+      if(!n){n={ll:[g.lat,g.lon],nb:[]};nodes.set(id,n);}
+      if(i>0&&w.geometry[i-1]){
+        const pid=w.nodes[i-1],pn=nodes.get(pid);
+        if(pn&&pid!==id){if(!n.nb.includes(pid))n.nb.push(pid);if(!pn.nb.includes(id))pn.nb.push(id);meta.set(pid<id?pid+'|'+id:id+'|'+pid,info);}
+      }
+    }
+  }
+  const edges=[];
+  for(const[id,n]of nodes)for(const nb of n.nb)if(id<nb)edges.push([id,nb]);
+  return{nodes,edges,meta};
+}
+function segProj(p,a,b){
+  const ky=111320,k=Math.cos(p[0]*Math.PI/180)*ky;
+  const ax=(a[1]-p[1])*k,ay=(a[0]-p[0])*ky,bx=(b[1]-p[1])*k,by=(b[0]-p[0])*ky;
+  const dx=bx-ax,dy=by-ay,l2=dx*dx+dy*dy;
+  let t=l2>0?-(ax*dx+ay*dy)/l2:0;t=Math.max(0,Math.min(1,t));
+  const x=ax+dx*t,y=ay+dy*t;
+  return{d:Math.hypot(x,y),t,pt:[p[0]+y/ky,p[1]+x/k]};
+}
+/* Schiff auf das Gewässer legen: nächste Kante in Fahrtrichtung (höchstens 250 m entfernt, Kurs höchstens 45° daneben) */
+function snapShip(s){
+  if(!WN)return null;
+  const c=courseOf(s);if(c==null||isStill(s))return null;
+  if(s._sn&&s._sn.v===wver&&s._sn.ts===s.ts)return s._sn.r;
+  const best=snapIn(WN,s);
+  s._sn={v:wver,ts:s.ts,r:best};return best;
+}
+function snapIn(net,s){
+  const c=courseOf(s),p=[s.lat,s.lon];let best=null;
+  for(const[ia,ib]of net.edges){
+    const a=net.nodes.get(ia).ll,b=net.nodes.get(ib).ll;
+    if(Math.min(a[0],b[0])>p[0]+.004||Math.max(a[0],b[0])<p[0]-.004||Math.min(a[1],b[1])>p[1]+.006||Math.max(a[1],b[1])<p[1]-.006)continue;
+    const q=segProj(p,a,b);if(q.d>250)continue;
+    const df=angDiff(c,bearing(a,b)),ad=Math.min(df,180-df);if(ad>60)continue;
+    const sc=q.d+ad*4;
+    if(!best||sc<best.sc)best={sc,ia,ib,pt:q.pt,fw:df<90,off:[p[0]-q.pt[0],p[1]-q.pt[1]]};
+  }
+  return best;
+}
+/* Nächste Kante zu einem Punkt (für das Ziel), höchstens maxM entfernt */
+function nearEdge(net,p,maxM){
+  let best=null;
+  for(const[ia,ib]of net.edges){
+    const a=net.nodes.get(ia).ll,b=net.nodes.get(ib).ll;
+    if(Math.min(a[0],b[0])>p[0]+.08||Math.max(a[0],b[0])<p[0]-.08||Math.min(a[1],b[1])>p[1]+.12||Math.max(a[1],b[1])<p[1]-.12)continue;
+    const q=segProj(p,a,b);if(q.d>maxM)continue;
+    if(!best||q.d<best.d)best={d:q.d,ia,ib,pt:q.pt};
+  }
+  return best;
+}
+/* Kürzester Wasserweg vom Schiff (in Fahrtrichtung, ohne Wenden) zum Ziel: Dijkstra über das Gewässernetz */
+function routeNet(net,sn,dp){
+  const nodes=net.nodes,start=sn.fw?sn.ib:sn.ia,back=sn.fw?sn.ia:sn.ib;
+  const D=new Map(),prev=new Map(),done=new Set([back]),H=[];
+  const push=(d,id)=>{H.push([d,id]);let i=H.length-1;while(i>0){const q=(i-1)>>1;if(H[q][0]<=H[i][0])break;[H[q],H[i]]=[H[i],H[q]];i=q;}};
+  const pop=()=>{const t=H[0],l=H.pop();if(H.length){H[0]=l;let i=0;for(;;){let a=2*i+1,b=a+1,m=i;if(a<H.length&&H[a][0]<H[m][0])m=a;if(b<H.length&&H[b][0]<H[m][0])m=b;if(m===i)break;[H[m],H[i]]=[H[i],H[m]];i=m;}}return t;};
+  D.set(start,dist(sn.pt,nodes.get(start).ll));push(D.get(start),start);
+  const ex=id=>dist(nodes.get(id).ll,dp.pt);
+  let best=Infinity,bestId=null,pops=0;
+  while(H.length&&pops++<600000){
+    const[d,id]=pop();if(done.has(id))continue;
+    if(d>=best)break;
+    done.add(id);
+    if(id===dp.ia||id===dp.ib){const t=d+ex(id);if(t<best){best=t;bestId=id;}}
+    const ll=nodes.get(id).ll;
+    for(const nb of nodes.get(id).nb){
+      if(done.has(nb))continue;
+      const nd=d+dist(ll,nodes.get(nb).ll);
+      if(nd<(D.has(nb)?D.get(nb):Infinity)){D.set(nb,nd);prev.set(nb,id);push(nd,nb);}
+    }
+  }
+  if(bestId==null)return null;
+  const ids=[];for(let id=bestId;id!=null;id=prev.get(id))ids.push(id);ids.reverse();
+  const pts=[[sn.pt[0]+sn.off[0],sn.pt[1]+sn.off[1]],sn.pt].concat(ids.map(id=>nodes.get(id).ll),[dp.pt]);
+  const cum=[0];for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+dist(pts[i-1],pts[i]));
+  return{pts,cum,len:cum[cum.length-1]};
+}
+function polySlice(w,m1,m2){
+  const out=[polyAt(w,m1)];
+  for(let i=0;i<w.pts.length;i++)if(w.cum[i]>m1&&w.cum[i]<m2)out.push(w.pts[i]);
+  out.push(polyAt(w,m2));return out;
+}
+/* Dem Gewässer ab dem Schiff folgen. An Abzweigen gilt der geradeste Weg. Gibt Punkte und Wegstrecke zurück. */
+function edgeInfo(a,b){return WN.meta.get(a<b?a+'|'+b:b+'|'+a)||{n:'',r:0};}
+/* Wie weit kommt man ab dieser Kante geradeaus weiter (höchstens lim Meter)? Kurz = Sackgasse (Hafenbecken, Altarm) */
+function reachLen(prev,next,lim){
+  const nodes=WN.nodes;let D=0,cur=nodes.get(prev).ll;
+  for(let g=0;g<400&&D<lim;g++){
+    const nn=nodes.get(next).ll;D+=dist(cur,nn);
+    const brg=bearing(cur,nn);let bn=null,bd=100;
+    for(const id of nodes.get(next).nb){if(id===prev)continue;const df=angDiff(brg,bearing(nn,nodes.get(id).ll));if(df<bd){bd=df;bn=id;}}
+    if(bn==null)break;prev=next;next=bn;cur=nn;
+  }
+  return D;
+}
+/* Dem Gewässer ab dem Schiff folgen. An Abzweigen zählt: keine Sackgasse, gleicher Name (z. B. „Rhein“), höhere Wasserstraßenklasse, dann der geradeste Weg. */
+function walkNet(sn,meters){
+  const nodes=WN.nodes,fade=d=>Math.max(0,1-d/1500);
+  const pts=[[sn.pt[0]+sn.off[0],sn.pt[1]+sn.off[1]]],cum=[0];
+  let prev=sn.fw?sn.ia:sn.ib,next=sn.fw?sn.ib:sn.ia,cur=sn.pt,D=0;
+  let curName=edgeInfo(prev,next).n;
+  const push=(ll,d)=>{const f=fade(d);pts.push([ll[0]+sn.off[0]*f,ll[1]+sn.off[1]*f]);cum.push(d);};
+  for(let g=0;g<5000&&D<meters;g++){
+    const nn=nodes.get(next).ll,seg=dist(cur,nn);
+    if(D+seg>=meters){const f=seg>0?(meters-D)/seg:0;push([cur[0]+(nn[0]-cur[0])*f,cur[1]+(nn[1]-cur[1])*f],meters);break;}
+    D+=seg;push(nn,D);
+    const brg=bearing(cur,nn),cand=[];
+    for(const id of nodes.get(next).nb){if(id===prev)continue;const df=angDiff(brg,bearing(nn,nodes.get(id).ll));if(df<100)cand.push({id,df});}
+    let bn=null;
+    if(cand.length===1)bn=cand[0].id;
+    else if(cand.length>1){
+      let bs=Infinity;
+      for(const c of cand){
+        const inf=edgeInfo(next,c.id),dead=reachLen(next,c.id,3000)<1500;
+        const sc=c.df+(dead?250:0)-(curName&&inf.n===curName?60:0)-inf.r*8;
+        if(sc<bs){bs=sc;bn=c.id;}
+      }
+    }
+    if(bn==null)break;       // Sackgasse oder Ende des geladenen Gebiets
+    const inf=edgeInfo(next,bn);if(inf.n)curName=inf.n;
+    prev=next;next=bn;cur=nn;
+  }
+  return{pts,cum};
+}
+function polyAt(w,m){
+  const{pts,cum}=w;if(m<=0)return pts[0];
+  for(let i=1;i<pts.length;i++)if(cum[i]>=m){const f=cum[i]>cum[i-1]?(m-cum[i-1])/(cum[i]-cum[i-1]):0;return[pts[i-1][0]+(pts[i][0]-pts[i-1][0])*f,pts[i-1][1]+(pts[i][1]-pts[i-1][1])*f];}
+  return pts[pts.length-1];
+}
+function polyFrom(w,m){
+  const i=w.cum.findIndex(x=>x>m);if(i<0)return[w.pts[w.pts.length-1]];
+  return[polyAt(w,m)].concat(w.pts.slice(i));
+}
+/* Geschätzte Position jetzt: letzte Meldung, bei fahrenden Schiffen mit Kurs und Fahrt fortgeschrieben */
+function shipPos(s,now){
+  const age=Math.max(0,now-s.ts),ll=[s.lat,s.lon],c=courseOf(s);
+  if(isStill(s)||c==null)return{ll,age,est:false};
+  const sn=snapShip(s);
+  if(sn){   // entlang des Flusses, auch durch Bögen
+    const m=s.sog*KN*Math.min(age,EXTRAP_RIVER);
+    return{ll:m>1?polyAt(walkNet(sn,m),m):ll,age,est:m>s.sog*KN*20,snapped:true};
+  }
+  const dt=Math.min(age,EXTRAP_MAX);
+  return{ll:dt>0?project(ll,c,s.sog*KN*dt):ll,age,est:dt>20};
+}
+function compass(b){return['Nord','Nordost','Ost','Südost','Süd','Südwest','West','Nordwest'][Math.round(b/45)%8];}
+/* AIS-ETA [Monat, Tag, Stunde, Minute] in UTC ohne Jahr -> Zeitpunkt im nächstliegenden Jahr */
+function etaTime(eta,nowMs){
+  if(!eta||eta.length<4)return null;
+  const y=new Date(nowMs).getUTCFullYear(),at=yy=>Date.UTC(yy,eta[0]-1,eta[1],eta[2],eta[3]);
+  let t=at(y);const half=182*864e5;
+  if(t<nowMs-half)t=at(y+1);else if(t>nowMs+half)t=at(y-1);
+  return t;
+}
+/* Kommt das Schiff auf den Ort zu? Dann grob: Ankunft = Entfernung / Fahrt.
+   Auf Flüssen ist der Weg länger als die Luftlinie, die Zeit ist daher eher früh. */
+function passage(s,pos,place,now){
+  const d=dist(pos.ll,place);
+  if(isStill(s))return{d,still:true};
+  const c=courseOf(s),toward=c!=null&&angDiff(c,bearing(pos.ll,place))<60,v=s.sog*KN;
+  return{d,still:false,toward,eta:toward&&v>0.3?now+d/v:null};
+}
+/* UN/LOCODE häufiger Ziele -> Ort. AIS-Ziele stehen oft so drin („NLRTM“, „DE MHG“). */
+const LOCODE={NLRTM:['Rotterdam',51.92,4.48],NLAMS:['Amsterdam',52.38,4.9],NLVLI:['Vlissingen',51.44,3.57],NLMOE:['Moerdijk',51.7,4.62],
+  BEANR:['Antwerpen',51.26,4.4],BEGNE:['Gent',51.05,3.72],BEZEE:['Zeebrugge',51.33,3.2],FRLEH:['Le Havre',49.49,.11],FRDKK:['Dunkerque',51.03,2.37],
+  FRSXB:['Straßburg',48.58,7.75],CHBSL:['Basel',47.56,7.59],DEMHG:['Mannheim',49.49,8.47],DELUH:['Ludwigshafen',49.48,8.44],
+  DEKAE:['Karlsruhe',49.01,8.4],DEFRA:['Frankfurt am Main',50.11,8.68],DECGN:['Köln',50.94,6.96],DEDUS:['Düsseldorf',51.23,6.78],
+  DEDUI:['Duisburg',51.44,6.76],DEHAM:['Hamburg',53.54,9.97],DEBRE:['Bremen',53.08,8.8],DEBRV:['Bremerhaven',53.55,8.58],
+  DEWVN:['Wilhelmshaven',53.52,8.13],DEEME:['Emden',53.37,7.21],DEKEL:['Kiel',54.32,10.14],DELBC:['Lübeck',53.87,10.69],
+  DERSK:['Rostock',54.09,12.13],GBFXT:['Felixstowe',51.96,1.35],GBLON:['London',51.51,-.09],PLGDN:['Danzig',54.35,18.65],
+  DKAAR:['Aarhus',56.15,10.21],SEGOT:['Göteborg',57.71,11.97],NOOSL:['Oslo',59.91,10.75]};
+function destQuery(d){
+  let t=String(d||'').toUpperCase().trim();
+  if(t.includes('>'))t=t.split('>').pop().trim();
+  const code=t.replace(/[\s.\-_]/g,'');
+  if(LOCODE[code]){const[n,a,b]=LOCODE[code];return{name:n,ll:[a,b]};}
+  if(/^[A-ZÄÖÜ][A-ZÄÖÜß .\-\/]{2,}$/.test(t)&&!/^(FOR ORDERS?|ORDERS?|TBA|TBN|NONE|UNKNOWN|N\/A)$/.test(t))return{text:t.replace(/\s+/g,' ')};
+  return null;
+}
+/* Flagge aus den ersten drei Ziffern der MMSI (Maritime Identification Digits) */
+const MID=(()=>{const m={};('201AL 202AD 203AT 204PT 205BE 206BY 207BG 208VA 209CY 210CY 211DE 212CY 213GE 214MD 215MT 216AM 218DE 219DK 220DK '+
+  '224ES 225ES 226FR 227FR 228FR 229MT 230FI 231FO 232GB 233GB 234GB 235GB 236GI 237GR 238HR 239GR 240GR 241GR 242MA 243HU 244NL 245NL 246NL '+
+  '247IT 248MT 249MT 250IE 251IS 252LI 253LU 254MC 255PT 256MT 257NO 258NO 259NO 261PL 262ME 263PT 264RO 265SE 266SE 267SK 268SM 269CH 270CZ '+
+  '271TR 272UA 273RU 274MK 275LV 276EE 277LT 278SI 279RS 303US 304AG 305AG 308BS 309BS 311BS 312BZ 314BB 316CA 319KY 325JM 341KN 345MX '+
+  '351PA 352PA 353PA 354PA 355PA 356PA 357PA 366US 367US 368US 369US 370PA 371PA 372PA 373PA 374PA 375VC 376VC 377VC 403SA 412CN 413CN 414CN '+
+  '419IN 422IR 431JP 432JP 440KR 441KR 461OM 466QA 470AE 471AE 477HK 503AU 512NZ 525ID 533MY 538MH 548PH 563SG 564SG 565SG 566SG 567TH 574VN '+
+  '601ZA 622EG 636LR 637LR 657NG 701AR 710BR 725CL').split(' ').forEach(x=>{m[x.slice(0,3)]=x.slice(3);});return m;})();
+function flagOf(mmsi){const s=String(mmsi);return s.length===9&&/^[2-7]/.test(s)?MID[s.slice(0,3)]||null:null;}
+/* Ziel lesbar: UN/LOCODE als Ortsname, sonst wie gesendet */
+function destLabel(d){const q=destQuery(d);return q&&q.name?q.name:String(d||'');}
+function norm(s){return String(s||'').normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g,'');}
+function matches(s,q){return !q||norm(s.name).includes(q)||String(s.m).startsWith(q);}
+function parseChangelog(md){
+  const out=[];let cur=null;
+  for(const line of String(md).split(/\r?\n/)){
+    const h=line.match(/^##\s+(.+?)\s*$/);
+    if(h){cur={v:h[1],items:[]};out.push(cur);continue;}
+    const it=line.match(/^\s*[-*]\s+(.+?)\s*$/);
+    if(it&&cur)cur.items.push(it[1]);
+  }
+  return out.filter(e=>e.items.length);
+}
+/* ===== /PURE ===== */
+
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{const v=localStorage.getItem('rr.'+k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set(k,v){try{localStorage.setItem('rr.'+k,JSON.stringify(v));}catch(e){}},del(k){try{localStorage.removeItem('rr.'+k);}catch(e){}}};
+/* Zwischenspeicher im Gerät (IndexedDB): Schiffe, Wasserwege, Zeichen. Beim Neuladen erscheinen sofort die gespeicherten Daten,
+   die aktuellen kommen im Hintergrund nach. Alles ist optional: Fehlt IndexedDB, läuft die Seite wie ohne Speicher. */
+const kv=(()=>{let dbp=null;
+  const open=()=>dbp||(dbp=new Promise((res,rej)=>{try{const q=indexedDB.open('ruderradar',1);q.onupgradeneeded=()=>q.result.createObjectStore('kv');q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);}catch(e){rej(e);}}));
+  const run=(mode,fn)=>open().then(db=>new Promise((res,rej)=>{const tx=db.transaction('kv',mode),r=fn(tx.objectStore('kv'));tx.oncomplete=()=>res(r&&r.result);tx.onerror=()=>rej(tx.error);tx.onabort=()=>rej(tx.error);}));
+  return{get:k=>run('readonly',o=>o.get(k)).catch(()=>undefined),set:(k,v)=>run('readwrite',o=>o.put(v,k)).catch(()=>{})};})();
+const hhmm=t=>t==null?'–':new Date(t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+const nf=(x,d)=>Number(x).toLocaleString('de-DE',{maximumFractionDigits:d==null?1:d,minimumFractionDigits:0});
+const kmh=s=>s.sog==null?null:Math.round(s.sog*1.852);
+const ago=sec=>sec<90?'gerade eben':sec<5400?'vor '+Math.round(sec/60)+' min':'vor '+nf(sec/3600,1)+' h';
+const regionName=(()=>{try{const d=new Intl.DisplayNames(['de'],{type:'region'});return c=>{try{return d.of(c);}catch(e){return c;}};}catch(e){return c=>c;}})();
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+const nowSec=()=>Date.now()/1000;
+
+const state={
+  cats:new Set(store.get('cats',CAT_ORDER)),sea:store.get('sea',true),ports:store.get('ports',true),clubs:store.get('clubs',true),locks:store.get('locks',true),pegel:store.get('pegel',true),regatta:store.get('regatta',true),
+  still:store.get('still',false),
+  place:store.get('place',null),
+  favs:store.get('favs',[]),
+  onlyPlace:false,placeShips:new Set(),
+  query:'',queryRaw:'',found:[],
+  ships:new Map(),src:'live',liveErr:null,meta:null,lastOk:0,err:null,note:null,cacheAt:0,fresh:false,
+  sel:null,        // {m,follow,dest,showData}
+  tab:'map',sheet:null
+};
+const favSet=()=>new Set(state.favs.map(f=>f.m));
+
+/* ---------- Karte ---------- */
+const start=state.place?[state.place.lat,state.place.lon]:[49.4794,8.4699];
+const v0=store.get('view',{c:start,z:12});
+const map=L.map('map',{zoomControl:false,attributionControl:true,doubleClickZoom:false}).setView(v0.c,v0.z);
+map.attributionControl.setPrefix(false);
+const dark=matchMedia('(prefers-color-scheme: dark)');
+let base=null;
+function setBase(){
+  if(base)map.removeLayer(base);
+  const k=dark.matches?'Dark':'Light',u='https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_'+k+'_Gray_';
+  const opt={maxNativeZoom:16,maxZoom:19,attribution:'Karte: © Esri, OpenStreetMap-Mitwirkende'};
+  base=L.layerGroup([L.tileLayer(u+'Base/MapServer/tile/{z}/{y}/{x}',opt),L.tileLayer(u+'Reference/MapServer/tile/{z}/{y}/{x}',{...opt,attribution:''})]).addTo(map);
+  base.eachLayer(l=>l.bringToBack());
+}
+setBase();dark.addEventListener('change',setBase);
+const seaTiles=L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png',
+  {maxZoom:19,maxNativeZoom:18,attribution:''});
+const cssVar=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+/* Handy: Die Seite selbst darf sich nicht zoomen oder verschieben (Fingerzoom, Fokus im Suchfeld). Sonst rutschen obere Leiste und Reiter aus dem Bild. */
+['gesturestart','gesturechange','gestureend'].forEach(t=>document.addEventListener(t,e=>e.preventDefault()));
+if(window.visualViewport)visualViewport.addEventListener('resize',()=>{if(visualViewport.scale>1.01){const m=document.querySelector('meta[name=viewport]'),c=m.content;m.content=c+',minimum-scale=1';setTimeout(()=>{m.content=c;window.scrollTo(0,0);},60);}});
+const markers=new Map();
+let meMarker=null,placeMarker=null,route=null;
+
+/* ---------- Daten ---------- */
+/* Schiffe erst ab diesem Zoom (ca. 20 km Breite auf dem Handy) und nur für den sichtbaren Ausschnitt */
+const MIN_ZOOM=11;
+const LIVE='https://ais.openwaters.io/v1/vessels';
+let loadAgain=false,loadingData=false,liveFailAt=0,lastFile=0;
+const toSec=v=>{if(v==null)return null;if(typeof v==='number')return v>1e12?v/1000:v;const t=Date.parse(v);return isNaN(t)?null:t/1000;};
+const num=v=>typeof v==='number'&&isFinite(v)?v:null;
+function typeNum(t){
+  if(num(t)!=null)return t;
+  const x=String(t||'').toLowerCase();
+  if(/passenger/.test(x))return 60;if(/cargo/.test(x))return 70;if(/tanker/.test(x))return 80;if(/tug|towing/.test(x))return 52;
+  if(/pilot/.test(x))return 50;if(/sail/.test(x))return 36;if(/pleasure/.test(x))return 37;if(/fishing/.test(x))return 30;return 0;
+}
+/* Kielwasser auf dem Gerät: neuen Punkt nur bei spürbarer Bewegung */
+function addTrack(s,prev){
+  const tr=prev&&prev.tr?prev.tr.slice():[],n=tr.length;
+  if(n>=3&&dist([tr[n-3],tr[n-2]],[s.lat,s.lon])<30)return tr.length?tr:undefined;
+  tr.push(s.lat,s.lon,s.ts);
+  return tr.length>180?tr.slice(-180):tr;
+}
+function parseLive(j,prev,box){
+  const ships=new Map(),now=nowSec();
+  for(const f of(j&&Array.isArray(j.features)?j.features:[])){
+    const c=f.geometry&&f.geometry.coordinates,p=f.properties||{};
+    if(!c||!isFinite(c[0])||!isFinite(c[1])||!Number.isInteger(p.mmsi))continue;
+    const sog=num(p.sog),cog=num(p.cog),hdg=num(p.heading);
+    const s={m:p.mmsi,n:p.name?String(p.name).trim():undefined,t:typeNum(p.type),lat:c[1],lon:c[0],ts:toSec(p.seen)||now,cls:p.class||undefined,
+      sog:sog!=null&&sog<102.2?sog:null,cog:cog!=null&&cog<360?cog:null,hdg:hdg!=null&&hdg<360?hdg:null,st:num(p.nav_status)};
+    const o=prev.get(s.m);
+    if(o){if(!s.n)s.n=o.n;if(!s.t)s.t=o.t;s.d=o.d;s.eta=o.eta;s.l=o.l;s.w=o.w;s.dr=o.dr;s.imo=o.imo;s.cs=o.cs;s.o=o.o;}
+    s.tr=addTrack(s,o);
+    s.cat=catOf(s.t);s.name=s.n||'MMSI '+s.m;ships.set(s.m,s);
+  }
+  /* Verfolgtes und gemerkte Schiffe bleiben, auch wenn sie den Ausschnitt verlassen haben */
+  const keep=new Set(state.favs.map(f=>f.m));if(state.sel)keep.add(state.sel.m);
+  for(const m of keep)if(!ships.has(m)&&prev.has(m))ships.set(m,prev.get(m));
+  /* Schiffe außerhalb des abgefragten Ausschnitts bleiben (bis 90 min alt), damit sie beim Zurückschieben nicht neu geladen werden müssen */
+  if(box){
+    for(const[m,o]of prev){
+      if(ships.has(m)||box.contains([o.lat,o.lon])||now-o.ts>5400)continue;
+      ships.set(m,o);
+    }
+    if(ships.size>4000){const keepM=new Set([...ships.values()].sort((a,b)=>b.ts-a.ts).slice(0,4000).map(x=>x.m));for(const m of[...ships.keys()])if(!keepM.has(m))ships.delete(m);}
+  }
+  return ships;
+}
+/* Ziel, Ankunft, Abmessungen und Start kommen nicht aus den Live-Daten. Die Seite liest sie aus data/ships.json (Sammler, aisstream)
+   und legt sie über die Live-Schiffe. Start = Stelle, an der das Schiff zuletzt still lag (Sammler 24/7, dazu eigene Beobachtung auf dem Gerät). */
+const statics=new Map(),origins=new Map(store.get('orig',[]).map(a=>[a[0],a.slice(1)]));
+let staticAt=0,staticBusy=false;
+const STATIC_KEYS=['d','eta','l','w','dr','imo','cs'];
+function applyStatics(){
+  for(const s of state.ships.values()){
+    const st=statics.get(s.m);if(!st)continue;
+    for(const k of STATIC_KEYS)if(s[k]==null&&st[k]!=null)s[k]=st[k];
+    if(!s.n&&st.n){s.n=st.n;s.name=st.n;}
+    if(!s.t&&st.t){s.t=st.t;s.cat=catOf(s.t);}
+    if(st.o&&(!s.o||st.o[2]>s.o[2]))s.o=st.o;
+  }
+}
+async function loadStatic(){
+  if(staticBusy||Date.now()-staticAt<300000||document.hidden)return;
+  staticBusy=true;
+  try{
+    const r=await fetch('data/ships.json?t='+Math.floor(Date.now()/300000),{cache:'no-cache'});
+    if(r.ok){const j=await r.json();statics.clear();for(const x of(Array.isArray(j.ships)?j.ships:[]))if(Number.isInteger(x.m))statics.set(x.m,x);applyStatics();if(state.sheet==='ship')renderShipSheet();}
+  }catch(e){}
+  staticAt=Date.now();staticBusy=false;
+}
+function noteOrigins(){
+  let ch=false;
+  for(const s of state.ships.values())if(isStill(s)&&s.ts!=null){const o=origins.get(s.m);if(!o||o[2]<s.ts){origins.set(s.m,[s.lat,s.lon,s.ts]);ch=true;}}
+  if(ch){const cut=nowSec()-48*3600;for(const[k,v]of origins)if(v[2]<cut)origins.delete(k);}
+}
+/* Start der aktuellen Fahrt: zuletzt liegend gesehen, aber nicht dort, wo das Schiff jetzt liegt */
+function originOf(s){
+  if(isStill(s))return null;
+  let o=s.o,mine=origins.get(s.m);
+  if(mine&&(!o||mine[2]>o[2]))o=mine;
+  if(!o||dist([o[0],o[1]],[s.lat,s.lon])<400)return null;
+  return{ll:[o[0],o[1]],ts:o[2]};
+}
+/* Orte benennen (Nominatim, gecacht) */
+const revCache=store.get('rev',{});
+async function revName(ll){
+  const key=ll[0].toFixed(3)+','+ll[1].toFixed(3);
+  if(key in revCache)return revCache[key];
+  try{
+    const r=await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&accept-language=de&lat='+ll[0].toFixed(5)+'&lon='+ll[1].toFixed(5));
+    const j=await r.json(),a=j.address||{};
+    const n=j.name||a.industrial||a.harbour||a.suburb||a.village||a.town||a.city||null,c=a.city||a.town||a.village||'';
+    revCache[key]=n?(c&&n!==c?n+', '+c:n):null;store.set('rev',revCache);return revCache[key];
+  }catch(e){return undefined;}
+}
+let shipsSavedAt=0;
+function saveShips(){
+  if(Date.now()-shipsSavedAt<15000)return;shipsSavedAt=Date.now();
+  kv.set('ships',{at:Date.now(),src:state.src,ships:[...state.ships.values()].map(({_sn,...r})=>r)});
+  store.set('orig',[...origins].slice(-4000).map(([k,v])=>[k,...v]));
+}
+async function loadLive(){
+  const b=map.getBounds().pad(.2);
+  const u=LIVE+'?bbox='+[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].map(x=>x.toFixed(4)).join(',')+'&max_age=90m';
+  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),20000);
+  let r;try{r=await fetch(u,{signal:ctl.signal,headers:{accept:'application/json'}});}finally{clearTimeout(timer);}
+  if(r.status===429)throw new Error('zu viele Anfragen (429)');
+  if(!r.ok)throw new Error('Serverfehler '+r.status);
+  const j=await r.json();
+  state.ships=parseLive(j,state.ships,b);
+  state.meta={ok:true,live:true,generated:Math.floor(Date.now()/1000),truncated:!!j.truncated};
+  applyStatics();noteOrigins();loadStatic();
+  state.err=null;state.lastOk=Date.now();state.fresh=true;saveShips();
+}
+async function loadFile(){
+  let r;
+  try{r=await fetch('data/ships.json?t='+Math.floor(Date.now()/60000),{cache:'no-cache'});}catch(e){throw new Error('keine Verbindung');}
+  if(r.status===404)throw new Error('missing');
+  if(!r.ok)throw new Error('Serverfehler '+r.status);
+  const j=await r.json(),ships=new Map();
+  for(const s of(Array.isArray(j.ships)?j.ships:[])){
+    if(s.lat==null||s.lon==null||s.ts==null)continue;
+    s.cat=catOf(s.t);s.name=s.n||'MMSI '+s.m;ships.set(s.m,s);
+  }
+  state.ships=ships;state.meta=j;state.err=null;state.lastOk=Date.now();lastFile=Date.now();state.fresh=true;noteOrigins();saveShips();
+}
+async function loadData(){
+  if(document.hidden)return;
+  if(loadingData){loadAgain=true;return;}
+  if(state.src==='live'&&map.getZoom()<MIN_ZOOM){render();return;}   // nichts abfragen, solange man herausgezoomt ist
+  loadingData=true;
+  try{
+    if(state.src==='live'||Date.now()-liveFailAt>300000){
+      try{await loadLive();state.src='live';}
+      catch(e){if(e.name==='AbortError')return;liveFailAt=Date.now();state.src='file';state.liveErr=e.message;}
+    }
+    if(state.src==='file'&&Date.now()-lastFile>55000)await loadFile();
+    render();
+    if(state.sheet==='ship')renderShipSheet();
+    else if(state.sheet==='pass')paintPass(true);
+    else if(state.sheet==='fav')renderFavs();
+  }catch(e){
+    state.err=e.message==='missing'?'Keine Live-Schiffsdaten erreichbar und noch keine Datei veröffentlicht (siehe README).'
+      :'Schiffsdaten: '+(e.message||'Fehler')+'. Neuer Versuch in einer Minute.';
+    setStatus(state.err,true);
+  }finally{loadingData=false;if(loadAgain){loadAgain=false;setTimeout(loadData,50);}}
+}
+function setStatus(text,err){const s=$('status');s.textContent=text;s.classList.toggle('err',!!err);}
+function note(text,err,ms){state.note={text,err:!!err,until:Date.now()+ms};setStatus(text,!!err);}
+function statusLine(shown){
+  const m=state.meta;if(!m)return null;
+  if(state.cacheAt&&!state.fresh&&map.getZoom()>=MIN_ZOOM)return['Gespeicherter Stand von '+hhmm(state.cacheAt)+' · '+shown+(shown===1?' Schiff':' Schiffe')+' · aktuelle Daten werden geladen …',false];
+  if(m.ok===false&&m.reason==='no-key')return['Datenquelle noch nicht eingerichtet: Es fehlt der API-Schlüssel für aisstream.io (siehe README).',true];
+  if(m.live){let t='Live · Stand '+hhmm(m.generated*1000)+' · '+shown+(shown===1?' Schiff':' Schiffe');if(m.truncated)t+=' · Ausschnitt voll, näher heranzoomen';if(state.query&&!shown)t='Kein Schiff „'+state.queryRaw+'“ im Ausschnitt.';return[t,false];}
+  const gen=m.generated*1000,age=(Date.now()-gen)/60000;
+  if(age>45)return['Daten von '+new Date(gen).toLocaleString('de-DE',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'})+'. Der Sammler läuft gerade nicht.',true];
+  if(m.ok===false)return['Gerade keine AIS-Meldungen empfangen'+(m.error?' ('+m.error+')':'')+'.',true];
+  let t='Stand '+hhmm(gen)+' · '+shown+(shown===1?' Schiff':' Schiffe');
+  if(state.query&&!shown)t='Kein Schiff „'+state.queryRaw+'“ im Ausschnitt. Enter sucht überall.';
+  return[t,false];
+}
+
+/* ---------- Darstellung ---------- */
+function passes(s,favs){
+  if(!state.cats.has(s.cat))return false;
+  if(!state.still&&isStill(s)&&!favs.has(s.m))return false;
+  if(!matches(s,state.query))return false;
+  if(state.onlyPlace&&!state.placeShips.has(s.m))return false;
+  return true;
+}
+function iconFor(s,p,sel,fav,label){
+  const still=isStill(s)||courseOf(s)==null,old=p.age>STALE,c=courseOf(s);
+  const rot=still?0:Math.round(c/5)*5;
+  const name=(fav?'★ ':'')+s.name;
+  const key=[s.cat,still,old,rot,sel,fav,label&&name].join('|');
+  return{key,make:()=>{
+    const span=el('span','sm c-'+s.cat+(still?' still':'')+(old?' old':'')+(sel?' sel':''));
+    span.innerHTML=still?'<svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.6"/></svg>'
+      :'<svg viewBox="0 0 16 20" style="transform:rotate('+rot+'deg)"><path d="M8 1 15 19 8 14.5 1 19Z"/></svg>';
+    if(label)span.appendChild(el('b',null,name));
+    return L.divIcon({className:'',html:span.outerHTML,iconSize:[0,0]});
+  }};
+}
+let lastShown=0,attrCur='';
+/* Rechteinhaber nur für die Daten nennen, die gerade auf der Karte zu sehen sind */
+function paintAttrib(){
+  try{
+    const parts=[];
+    if(map.hasLayer(seaTiles))parts.push('Seezeichen: © OpenSeaMap');
+    if(gaugeLayer.getLayers().length)parts.push('Pegel: © WSV');
+    if(lastShown>0)parts.push('Schiffe: '+(state.src==='file'?'aisstream.io':'Open Waters AIS'));
+    const t=parts.join(' · ');
+    if(t===attrCur)return;
+    if(attrCur)map.attributionControl.removeAttribution(attrCur);
+    if(t)map.attributionControl.addAttribution(t);
+    attrCur=t;
+  }catch(e){}
+}
+function render(){
+  const now=nowSec(),favs=favSet(),z=map.getZoom(),bounds=map.getBounds().pad(.15),sel=state.sel,gated=z<MIN_ZOOM;
+  const list=[];
+  for(const s of state.ships.values()){
+    const isSel=!!sel&&sel.m===s.m;
+    if(!isSel&&(gated||!passes(s,favs)))continue;
+    const p=shipPos(s,now);
+    if(!isSel&&!bounds.contains(p.ll))continue;
+    list.push({s,p,isSel,fav:favs.has(s.m)});
+  }
+  /* Bei vielen Schiffen: verfolgte, gemerkte, fahrende und große zuerst */
+  const rank=x=>(x.isSel?0:x.fav?1:isStill(x.s)?3:2);
+  list.sort((a,b)=>rank(a)-rank(b)||(b.s.l||0)-(a.s.l||0));
+  const seen=new Set();
+  lastShown=list.length;setTimeout(paintAttrib,0);
+  if(sel){const x=list.find(y=>y.isSel);if(x&&!passes(x.s,favs))lastShown--;}
+  for(const x of list.slice(0,600)){
+    const{s,p,isSel,fav}=x;seen.add(s.m);
+    const ic=iconFor(s,p,isSel,fav,z>=13||isSel||fav);
+    let m=markers.get(s.m);
+    if(!m){
+      m=L.marker(p.ll,{icon:ic.make(),keyboard:false,zIndexOffset:isSel?1000:fav?500:0}).addTo(map);
+      m.on('click',()=>onMarker(s.m));m._k=ic.key;markers.set(s.m,m);
+    }else{
+      m.setLatLng(p.ll);
+      if(m._k!==ic.key){m.setIcon(ic.make());m._k=ic.key;m.setZIndexOffset(isSel?1000:fav?500:0);}
+    }
+  }
+  for(const[id,m]of markers)if(!seen.has(id)){map.removeLayer(m);markers.delete(id);}
+  if(state.note&&Date.now()<state.note.until)setStatus(state.note.text,state.note.err);
+  else if(gated&&!state.err)setStatus('Schiffe erscheinen ab Zoom '+MIN_ZOOM+' (ca. 20 km Umkreis). Bitte näher heranzoomen.',false);
+  else if(state.err)setStatus(state.err,true);
+  else{const st=statusLine(lastShown);if(st)setStatus(st[0],st[1]);}
+  if(sel&&sel.follow){
+    const m=markers.get(sel.m);
+    if(m){const a=map.latLngToContainerPoint(m.getLatLng()),c=map.getSize().divideBy(2);if(a.distanceTo(c)>3)map.panTo(m.getLatLng(),{animate:true,duration:.8});}
+  }
+  paintRoute();
+  if(state.sheet==='ship')renderShipStatus();
+  paintTrack();
+}
+
+/* ---------- Schiff verfolgen ---------- */
+function onMarker(m){
+  if(state.sel&&state.sel.m===m){if(state.sheet!=='ship')openSheet('ship');return;}
+  selectShip(m,false);
+}
+function selectShip(m,fly){
+  const s=state.ships.get(m);if(!s)return;
+  clearRoute();
+  state.sel={m,follow:true,dest:undefined,showData:false};
+  for(const mk of markers.values())mk._k='';
+  setTab('map',true);openSheet('ship');
+  const p=shipPos(s,nowSec());
+  if(fly||!map.getBounds().contains(p.ll))map.setView(p.ll,Math.max(map.getZoom(),13));
+  buildRoute();render();resolveDest(state.sel);resolveOrigin(state.sel);
+}
+function clearSel(){state.sel=null;clearRoute();for(const m of markers.values())m._k='';render();}
+function clearRoute(){if(route){map.removeLayer(route.group);route=null;}}
+/* Navi-Ansicht: Kielwasser grau, Kurs der nächsten 30 Minuten kräftig, Ziel laut AIS gestrichelt */
+function buildRoute(){
+  const sel=state.sel,s=sel&&state.ships.get(sel.m);if(!s)return;
+  const c=cssVar('--'+s.cat)||'#888',fill=cssVar('--surface')||'#fff',grey=cssVar('--muted')||'#888';
+  const wake=L.polyline([],{color:grey,weight:4,opacity:.55,dashArray:'2 7',lineCap:'round',interactive:false});
+  const casing=L.polyline([],{color:fill,weight:10,opacity:.9,lineCap:'round',interactive:false});
+  const ahead=L.polyline([],{color:c,weight:6,lineCap:'round',interactive:false});
+  const dest=L.polyline([],{color:c,weight:2,opacity:.8,dashArray:'6 8',interactive:false});
+  const group=L.layerGroup([wake,dest,casing,ahead]).addTo(map);
+  route={group,wake,casing,ahead,dest,cat:s.cat,labels:new Map()};
+}
+function routeGeometry(s,now){
+  const p=shipPos(s,now),pts=[];
+  const tr=s.tr||[];
+  for(let i=0;i+2<tr.length;i+=3)if(tr[i+2]<=s.ts+1)pts.push([tr[i],tr[i+1]]);
+  const wake=pts.concat([[s.lat,s.lon],p.ll]);
+  const c=courseOf(s),still=isStill(s)||c==null;
+  let ahead=[],river=false;
+  if(!still){
+    const sn=snapShip(s);
+    if(sn){
+      const v=s.sog*KN,m0=v*Math.min(p.age,EXTRAP_RIVER),w=walkNet(sn,m0+v*AHEAD_RIVER);
+      ahead=polyFrom(w,m0);river=ahead.length>1;
+    }
+    if(!river)ahead=[p.ll,project(p.ll,c,Math.max(150,s.sog*KN*AHEAD))];
+  }
+  return{p,wake,ahead,river};
+}
+function setLabel(key,ll,txt,dest){
+  let tt=route.labels.get(key);
+  if(!ll){if(tt){route.group.removeLayer(tt);route.labels.delete(key);}return;}
+  if(!tt){
+    tt=L.tooltip({permanent:true,direction:'auto',offset:[10,0],className:'rlab'+(dest?' dest':'')+' c-'+route.cat,interactive:false}).setLatLng(ll).setContent(txt);
+    route.group.addLayer(tt);route.labels.set(key,tt);tt._txt=txt;
+  }else{tt.setLatLng(ll);if(tt._txt!==txt){tt.setContent(txt);tt._txt=txt;}}
+}
+function paintRoute(){
+  const sel=state.sel;if(!route||!sel)return;
+  const s=state.ships.get(sel.m);if(!s)return;
+  const g=routeGeometry(s,nowSec());
+  route.wake.setLatLngs(g.wake.length>2?g.wake:[]);
+  route.ahead.setLatLngs(g.ahead);route.casing.setLatLngs(g.ahead);
+  setLabel('ahead',g.ahead.length?g.ahead[g.ahead.length-1]:null,g.river?'in 30 min':'Kurs',false);
+  const d=sel.dest;
+  if(d&&d.ll&&dist(g.p.ll,d.ll)>500){
+    planRoute(sel);
+    const rt=sel.rt&&sel.rt.pts?sel.rt:null,v=s.sog*KN;
+    let txt='Ziel '+d.name;
+    if(rt){   // ganze Strecke auf dem Wasser, die ersten 30 Minuten kräftig
+      const m0=Math.min(rt.len,v*Math.min(g.p.age,EXTRAP_RIVER)),rem=Math.max(0,rt.len-m0);
+      const line=polyFrom(rt,m0);if(dist(line[line.length-1],d.ll)>30)line.push(d.ll);
+      route.dest.setStyle({weight:3,opacity:.75,dashArray:null});route.dest.setLatLngs(line);
+      const a2=polySlice(rt,m0,m0+v*AHEAD_RIVER);
+      route.ahead.setLatLngs(a2);route.casing.setLatLngs(a2);
+      setLabel('ahead',a2[a2.length-1],'in 30 min',false);
+      const et=etaTime(s.eta,Date.now());
+      txt+=' · '+(rem>=10000?Math.round(rem/1000):(rem/1000).toFixed(1).replace('.',','))+' km';
+      if(et&&et>Date.now()-864e5)txt+=' · '+fmtEta(et);
+      else if(v>.5)txt+=' · ca. '+fmtEta(Date.now()+rem/v*1000);
+    }else{
+      route.dest.setStyle({weight:2,opacity:.8,dashArray:'6 8'});route.dest.setLatLngs([g.p.ll,d.ll]);
+      const et=etaTime(s.eta,Date.now());
+      txt+=' · Luftlinie'+(et&&et>Date.now()-864e5?' · '+fmtEta(et):'');
+    }
+    setLabel('dest',d.ll,txt,true);
+  }else{route.dest.setLatLngs([]);setLabel('dest',null);}
+  const og=sel.orig;
+  if(og&&og.ll)setLabel('start',og.ll,'Start'+(og.name?' '+og.name:''),false);else setLabel('start',null);
+}
+/* Gesamtstrecke zum Ziel planen: Gewässernetz zwischen Schiff und Ziel laden, kürzesten Weg suchen.
+   Neu geplant wird bei jeder neuen Meldung des Schiffs. */
+let RN=null,RNbox=null,RNtried=false;
+async function loadRouteNet(a,b){
+  const S=Math.min(a[0],b[0])-.2,N=Math.max(a[0],b[0])+.2,W=Math.min(a[1],b[1])-.3,E=Math.max(a[1],b[1])+.3;
+  const area=(N-S)*(E-W)*Math.cos((S+N)*Math.PI/360);
+  if(area>40)return null;
+  if(!RN&&!RNtried){RNtried=true;const c=await kv.get('route');if(c&&c.els&&Date.now()-c.at<7*864e5){RN=buildNet(c.els);RNbox=c.box;}}
+  if(RN&&RNbox&&RNbox[0]<=S&&RNbox[1]<=W&&RNbox[2]>=N&&RNbox[3]>=E)return RN;
+  const filt=area>3?'["cemt"~"^(III|IV|Va|Vb|VIa|VIb|VIc|VII|[3-7])"]':'';   // große Gebiete: nur Wasserstraßen mit Klasseneinstufung
+  const q='[out:json][timeout:60];way["waterway"~"^(river|canal)$"]'+filt+'('+[S,W,N,E].map(x=>x.toFixed(4)).join(',')+');out geom;';
+  const r=await overpass(q);
+  if(!r.ok)throw new Error(r.status);
+  const els=(await r.json()).elements||[];
+  RN=buildNet(els);RNbox=[S,W,N,E];kv.set('route',{at:Date.now(),box:RNbox,els:slim(els)});return RN;
+}
+async function planRoute(sel){
+  const s=state.ships.get(sel.m),d=sel.dest;
+  if(!s||!d||!d.ll||sel.rtBusy||isStill(s)||courseOf(s)==null)return;
+  const rt=sel.rt;
+  if(rt&&rt.ts===s.ts&&!(rt.err&&Date.now()-rt.at>120000))return;
+  sel.rtBusy=true;
+  let res={ts:s.ts,at:Date.now(),fail:true};
+  try{
+    const net=await loadRouteNet([s.lat,s.lon],d.ll);
+    if(net&&net.edges.length){
+      const sn=snapIn(net,s),dp=nearEdge(net,d.ll,10000);
+      const w=sn&&dp?routeNet(net,sn,dp):null;
+      if(w&&w.len>0)res={ts:s.ts,at:Date.now(),pts:w.pts,cum:w.cum,len:w.len};
+    }
+  }catch(e){res.err=true;}
+  sel.rtBusy=false;
+  if(state.sel!==sel)return;
+  sel.rt=res;paintRoute();
+}
+function fmtEta(t){
+  const d=new Date(t),today=new Date();
+  return d.toDateString()===today.toDateString()?hhmm(t):d.toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'numeric'})+' '+hhmm(t);
+}
+function showRoute(){
+  const sel=state.sel,s=sel&&state.ships.get(sel.m);if(!s)return;
+  const g=routeGeometry(s,nowSec()),pts=g.wake.concat(g.ahead);
+  if(sel.orig&&sel.orig.ll)pts.push(sel.orig.ll);
+  if(sel.rt&&sel.rt.pts)pts.push(...sel.rt.pts);
+  else if(sel.dest&&sel.dest.ll&&dist(g.p.ll,sel.dest.ll)<400000)pts.push(sel.dest.ll);
+  if(pts.length<2)return;
+  sel.follow=false;const fb=$('followBtn');if(fb)fb.setAttribute('aria-pressed','false');
+  const sh=$('sheet'),pad=sh&&!sh.hidden?Math.min(sh.offsetHeight,innerHeight*.6):0;
+  map.fitBounds(L.latLngBounds(pts),{paddingTopLeft:[60,150],paddingBottomRight:[60,40+pad],maxZoom:15});
+}
+async function resolveOrigin(sel){
+  const s=state.ships.get(sel.m);if(!s)return;
+  const o=originOf(s);
+  if(!o){sel.orig=null;renderShipSheet();return;}
+  sel.orig={ll:o.ll,ts:o.ts,name:undefined};renderShipSheet();
+  const n=await revName(o.ll);
+  if(state.sel!==sel)return;
+  sel.orig.name=n||null;paintRoute();renderShipSheet();
+}
+/* Ziel laut AIS in einen Ort auflösen: zuerst UN/LOCODE-Tabelle, sonst OpenStreetMap-Suche (Nominatim, gecacht) */
+const destCache=store.get('dest',{});
+async function resolveDest(sel){
+  const s=state.ships.get(sel.m);if(!s||!s.d){sel.dest=null;return;}
+  const q=destQuery(s.d);
+  if(!q){sel.dest=null;return;}
+  if(q.ll){sel.dest=q;paintRoute();renderShipSheet();return;}
+  const key=q.text;
+  if(!(key in destCache)){
+    try{
+      const u='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=de&featureType=settlement&q='+encodeURIComponent(key);
+      const r=await fetch(u,{headers:{accept:'application/json'}});
+      const j=r.ok?await r.json():[];
+      destCache[key]=j[0]?[j[0].name||key,+j[0].lat,+j[0].lon]:null;
+      store.set('dest',destCache);
+    }catch(e){return;}
+  }
+  if(state.sel!==sel)return;
+  const hit=destCache[key];
+  sel.dest=hit&&dist([s.lat,s.lon],[hit[1],hit[2]])<2000000?{name:hit[0],ll:[hit[1],hit[2]]}:null;
+  paintRoute();renderShipSheet();
+}
+function renderShipSheet(){
+  const sel=state.sel;if(!sel||state.sheet!=='ship')return;
+  const s=state.ships.get(sel.m);
+  const b=$('shBadge');b.hidden=false;b.className='badge c-'+(s?s.cat:'sonst');b.textContent=s?s.name:'MMSI '+sel.m;
+  const body=$('shBody'),keep=body.scrollTop;body.replaceChildren();
+  if(!s){$('shTitle').textContent='nicht mehr im Datenstand';body.appendChild(el('p','hint','Von diesem Schiff kam länger keine Meldung. Es ist vermutlich außerhalb des Empfangsbereichs.'));return;}
+  $('shTitle').replaceChildren(s.d?el('span',null,'nach '):'',s.d?(sel.dest&&sel.dest.name?sel.dest.name:destLabel(s.d)):typeLabel(s.t));
+  const row=el('div','nowrow');
+  row.append(Object.assign(el('div','now'),{id:'shipNow'}),Object.assign(el('div','speed num'),{id:'shipSpeed'}));
+  body.appendChild(row);
+  const trip=el('dl','facts trip'),og=sel.orig;
+  const et0=etaTime(s.eta,Date.now());
+  trip.append(el('dt',null,'Start'),el('dd',null,isStill(s)?'liegt gerade (Start unbekannt)':og?(og.name===undefined?'Ort wird gesucht …':(og.name||'Position '+og.ll[0].toFixed(3)+', '+og.ll[1].toFixed(3)))+' · zuletzt liegend '+fmtEta(og.ts*1000):'nicht bekannt'));
+  trip.append(el('dt',null,'Ziel'),el('dd',null,s.d?(sel.dest&&sel.dest.name?sel.dest.name:destLabel(s.d))+(et0&&et0>Date.now()-864e5?' · Ankunft '+fmtEta(et0):''):'nicht gemeldet'));
+  const ph=isStill(s)?portOfShip(s):null;
+  if(ph){const bt=el('button','newslink',ph.name);bt.type='button';bt.style.margin='0';bt.onclick=()=>{pickPort(ph);};trip.append(el('dt',null,'Liegt in'),el('dd',null,PORT_KIND[ph.kind]+' '));trip.lastChild.appendChild(bt);}
+  const pin=(row,ll)=>{if(!ll)return;const bt=el('button','newslink','Hafeninfos');bt.type='button';bt.style.margin='0 0 0 8px';bt.onclick=()=>openPortAt(ll);row.appendChild(bt);};
+  pin(trip.children[1],og&&og.ll);pin(trip.children[3],sel.dest&&sel.dest.ll);
+  body.appendChild(trip);
+  const acts=el('div','acts');
+  const fol=el('button','btn','Karte folgt dem Schiff');fol.type='button';fol.id='followBtn';fol.setAttribute('aria-pressed',String(sel.follow));
+  fol.onclick=()=>{sel.follow=!sel.follow;fol.setAttribute('aria-pressed',String(sel.follow));render();};
+  const ov=el('button','btn','Strecke zeigen');ov.type='button';ov.id='routeBtn';ov.onclick=showRoute;
+  const tog=el('button','btn',sel.showData?'Daten ausblenden':'Schiffsdaten');tog.type='button';tog.id='dataBtn';tog.setAttribute('aria-expanded',String(sel.showData));
+  acts.append(fol,ov,tog);body.appendChild(acts);
+  const facts=shipFacts(s);facts.hidden=!sel.showData;body.appendChild(facts);
+  tog.onclick=()=>{sel.showData=!sel.showData;facts.hidden=!sel.showData;tog.setAttribute('aria-expanded',String(sel.showData));tog.textContent=sel.showData?'Daten ausblenden':'Schiffsdaten';};
+  /* Merken: lohnt sich bei Fähren, Ausflugsschiffen und Schiffen, auf die man wartet */
+  const fb=el('div','favbox'),isF=favSet().has(s.m);
+  fb.appendChild(el('p',null,isF?'Steht in „Meine Schiffe“.':'Für später merken, z. B. Fähre, Ausflugsschiff oder ein Schiff, auf das du wartest.'));
+  const add=el('button',isF?'btn':'btn pri',isF?'Nicht mehr merken':'Merken');add.type='button';add.id='favAdd';
+  add.onclick=()=>{toggleFav(s);renderShipSheet();render();};
+  fb.appendChild(add);body.appendChild(fb);
+  renderShipStatus();
+  body.scrollTop=keep;
+}
+function shipFacts(s){
+  const box=el('div');box.id='facts';
+  const dl=el('dl','facts num'),add=(k,v)=>{if(v==null||v==='')return;dl.append(el('dt',null,k),el('dd',null,v));};
+  add('Typ',typeLabel(s.t));
+  const f=flagOf(s.m);add('Flagge',f?regionName(f):null);
+  add('MMSI',String(s.m));add('IMO',s.imo?String(s.imo):null);add('Rufzeichen',s.cs);
+  add('Abmessungen',s.l?nf(s.l,0)+' × '+(s.w?nf(s.w,0):'?')+' m':null);
+  add('Tiefgang',s.dr?nf(s.dr,1)+' m':null);
+  add('Ziel laut AIS',s.d);
+  const et=etaTime(s.eta,Date.now());add('Ankunft laut AIS',et?fmtEta(et):null);
+  add('Status',s.st!=null&&NAV[s.st]?NAV[s.st]:null);
+  const c=courseOf(s);add('Kurs',c!=null&&!isStill(s)?nf(c,0)+'° ('+compass(c)+')':null);
+  add('AIS-Klasse',s.cls);
+  const n=s.tr?s.tr.length/3:0;add('Kielwasser',n>1?n+' Punkte seit '+hhmm(s.tr[2]*1000):null);
+  box.appendChild(dl);
+  const links=el('div','links');
+  for(const[t,u]of[['VesselFinder','https://www.vesselfinder.com/vessels/details/'+s.m],['MarineTraffic','https://www.marinetraffic.com/de/ais/details/ships/mmsi:'+s.m]]){
+    const a=el('a',null,t+' ↗');a.href=u;a.target='_blank';a.rel='noopener';links.appendChild(a);
+  }
+  box.appendChild(links);
+  return box;
+}
+function renderShipStatus(){
+  const sel=state.sel,box=$('shipNow');if(!sel||!box)return;
+  const s=state.ships.get(sel.m);if(!s)return;
+  const p=shipPos(s,nowSec()),c=courseOf(s);
+  let line;
+  if(s.st===14)line='Notsignal (AIS-SART)';
+  else if(isStill(s))line=s.st!=null&&NAV[s.st]&&s.st!==0?NAV[s.st]:'Liegt still';
+  else line=(s.st!=null&&NAV[s.st]&&s.st!==0?NAV[s.st]+', ':'In Fahrt ')+(c!=null?'Richtung '+compass(c):'');
+  box.replaceChildren(document.createTextNode(line));
+  const sm=el('small','num');
+  sm.append('Letzte Meldung '+hhmm(s.ts*1000)+', '+ago(p.age));
+  if(p.est)sm.append(' · Position geschätzt');
+  if(!isStill(s)&&c!=null&&!p.snapped)sm.appendChild(el('span','late',' · Flussverlauf: '+(wState==='ok'?'kein Gewässer in Fahrtrichtung':wState)));
+  if(p.age>STALE)sm.appendChild(el('span','late',' · veraltet'));
+  if(state.place){const d=dist(p.ll,[state.place.lat,state.place.lon]);sm.append(' · '+(d<1000?Math.round(d)+' m':nf(d/1000,1)+' km')+' von '+state.place.name);}
+  box.appendChild(sm);
+  const sp=$('shipSpeed');sp.replaceChildren();
+  if(!isStill(s)&&s.sog!=null)sp.append(String(kmh(s)),el('small',null,'km/h · '+nf(s.sog,1)+' kn'));
+  else sp.append(el('small',null,s.st===1?'vor Anker':s.st===5?'festgemacht':'0 km/h'));
+}
+/* Kapsel oben: zeigt das verfolgte Schiff, solange das Blatt zu ist */
+function paintTrack(){
+  const sel=state.sel,box=$('track'),show=!!sel&&state.sheet!=='ship';
+  box.hidden=!show;
+  const st=$('status');st.hidden=show&&!st.classList.contains('err');
+  if(!show)return;
+  const s=state.ships.get(sel.m);
+  let txt=s?s.name:'MMSI '+sel.m;
+  if(s)txt+=isStill(s)?' · liegt':' · '+kmh(s)+' km/h';
+  const b=$('trackOpen');if(b.textContent!==txt)b.textContent=txt;
+  b.className='tbtn c-'+(s?s.cat:'sonst');
+}
+$('trackOpen').onclick=()=>openSheet('ship');
+$('trackStop').onclick=()=>{clearSel();paintTrack();};
+
+/* ---------- Meine Schiffe ---------- */
+function toggleFav(s){
+  const i=state.favs.findIndex(f=>f.m===s.m);
+  if(i>=0)state.favs.splice(i,1);else state.favs.push({m:s.m,n:s.name,cat:s.cat});
+  store.set('favs',state.favs);
+}
+function renderFavs(){
+  $('shTitle').textContent='Meine Schiffe';
+  const body=$('shBody');body.replaceChildren();
+  if(!state.favs.length){
+    body.appendChild(el('p','hint','Noch kein Schiff gemerkt. Tippe auf der Karte auf ein Schiff und wähle „Merken“. Das lohnt sich bei Fähren und Ausflugsschiffen, die regelmäßig fahren, bei Schiffen, auf die du wartest, oder bei Schiffen von Freunden. Hier siehst du dann, wo sie gerade sind.'));
+    body.append(footLinks());return;
+  }
+  const now=nowSec();
+  state.favs.forEach((f,i)=>{
+    const s=state.ships.get(f.m);if(s){f.n=s.name;f.cat=s.cat;}
+    const box=el('div','fav'),open=el('button','open');open.type='button';
+    const p=el('p');
+    if(s){
+      const pos=shipPos(s,now);
+      p.append(isStill(s)?(NAV[s.st]||'Liegt still'):'unterwegs'+(s.d?' nach '+destLabel(s.d):''));
+      let info=(isStill(s)?'':kmh(s)+' km/h · ')+'Meldung '+ago(pos.age);
+      if(state.place){const d=dist(pos.ll,[state.place.lat,state.place.lon]);info+=' · '+nf(d/1000,d<10000?1:0)+' km von '+state.place.name;}
+      p.appendChild(el('small',null,info));
+      open.onclick=()=>selectShip(f.m,true);
+    }else{
+      p.append('gerade nicht im Empfangsbereich');p.appendChild(el('small',null,'MMSI '+f.m));
+      open.disabled=true;
+    }
+    open.append(el('span','badge c-'+f.cat,f.n),p);
+    const rm=el('button','x','Entfernen');rm.type='button';
+    rm.onclick=()=>{state.favs.splice(i,1);store.set('favs',state.favs);renderFavs();render();};
+    box.append(open,rm);body.appendChild(box);
+  });
+  store.set('favs',state.favs);
+  body.append(footLinks());
+}
+
+/* ---------- Mein Ort: Vorbeifahrten und Pegel ---------- */
+const RADIUS=20000;
+function paintPlace(){
+  $('placeName').textContent=state.place?state.place.name:'wählen';$('placeClear').hidden=!state.place;
+  if(placeMarker){map.removeLayer(placeMarker);placeMarker=null;}
+  if(state.place)placeMarker=L.marker([state.place.lat,state.place.lon],{icon:L.divIcon({className:'',html:'<span class="pin"></span>',iconSize:[0,0]}),interactive:false,zIndexOffset:-100}).addTo(map);
+}
+function setPlace(p){
+  state.place=p;if(p)store.set('place',p);else store.del('place');
+  state.onlyPlace=false;state.placeShips=new Set();pegel=null;paintPlace();render();
+}
+function computePass(){
+  const now=nowSec(),pl=[state.place.lat,state.place.lon],come=[],near=[];
+  for(const s of state.ships.values()){
+    if(!state.cats.has(s.cat)||!matches(s,state.query))continue;
+    const p=shipPos(s,now),ps=passage(s,p,pl,now);
+    if(ps.d>RADIUS)continue;
+    if(ps.still){if(ps.d<2500)near.push({s,p,ps});continue;}
+    if(ps.d<400)come.push({s,p,ps,eta:now,here:true});
+    else if(ps.toward&&ps.eta&&ps.eta-now<5400)come.push({s,p,ps,eta:ps.eta});
+  }
+  come.sort((a,b)=>a.eta-b.eta);near.sort((a,b)=>a.ps.d-b.ps.d);
+  state.placeShips=new Set(come.concat(near).map(x=>x.s.m));
+  return{come,near:near.slice(0,15)};
+}
+function passRow(x,now){
+  const{s,ps}=x,li=el('li'),b=el('button','row');b.type='button';
+  const t=el('span','t');
+  if(ps.still){t.textContent='liegt';}
+  else{t.textContent=x.here?'jetzt':hhmm(x.eta*1000);t.appendChild(el('small',x.here?'now':null,x.here?'hier':'in '+Math.max(1,Math.round((x.eta-now)/60))+' min'));}
+  const c=courseOf(s),dd=el('span','d',s.d?'nach '+destLabel(s.d):typeLabel(s.t));
+  const info=ps.still?(s.st!=null&&NAV[s.st]?NAV[s.st]:'liegt still'):(c!=null?'Richtung '+compass(c)+' · ':'')+kmh(s)+' km/h';
+  dd.appendChild(el('small',null,info+(x.p.age>STALE?' · Meldung '+ago(x.p.age):'')));
+  b.append(t,el('span','badge c-'+s.cat,s.name),dd,el('span','g',ps.d<1000?Math.round(ps.d/10)*10+' m':nf(ps.d/1000,1)+' km'));
+  b.onclick=()=>selectShip(s.m,true);
+  li.appendChild(b);return li;
+}
+let lastPass=0;
+function paintPass(force){
+  if(state.sheet!=='pass'||!state.place)return;
+  if(!force&&Date.now()-lastPass<10000)return;lastPass=Date.now();
+  const ul=$('passList'),ul2=$('nearList');if(!ul)return;
+  const{come,near}=computePass(),now=nowSec();
+  ul.replaceChildren();ul2.replaceChildren();
+  for(const x of come)ul.appendChild(passRow(x,now));
+  if(!come.length)ul.appendChild(el('li','hint',state.ships.size?'In den nächsten 90 Minuten kommt laut Kurs und Fahrt kein Schiff vorbei.':'Noch keine Schiffsdaten.'));
+  for(const x of near)ul2.appendChild(passRow(x,now));
+  $('nearSub').hidden=!near.length;
+  if(state.onlyPlace)render();
+}
+function renderPass(){
+  if(!state.place){openSheet('place');return;}
+  $('shTitle').replaceChildren(el('span',null,'Vorbeifahrten '),state.place.name);
+  const body=$('shBody');body.replaceChildren();
+  const rb=el('div','rowbox');rb.id='rowbox';rb.appendChild(el('p','hint','Lade Wetter …'));body.appendChild(rb);
+  const pg=el('a','pegel');pg.id='pegel';pg.hidden=true;pg.target='_blank';pg.rel='noopener';
+  const lab=el('label','check'),cb=el('input');cb.type='checkbox';cb.id='onlyPlace';cb.checked=state.onlyPlace;
+  cb.onchange=()=>{state.onlyPlace=cb.checked;render();};
+  lab.append(cb,'Karte nur mit diesen Schiffen');
+  const ch=el('button','btn','Ort ändern');ch.type='button';ch.id='placeChange';ch.onclick=()=>openSheet('place');
+  const acts=el('div','acts');acts.append(lab,ch);
+  const ul=el('ul','rows num');ul.id='passList';
+  const ul2=el('ul','rows num');ul2.id='nearList';
+  const nsub=el('p','sub','Liegt in der Nähe');nsub.id='nearSub';
+  body.append(pg,acts,el('p','sub','Kommt vorbei'),ul,nsub,ul2,
+    el('p','hint','Geschätzt aus der letzten Meldung, Kurs und Fahrt. Auf Flüssen ist der Weg länger als die Luftlinie, das Schiff kommt daher meist etwas später.'));
+  paintPass(true);loadPegel();loadWx();
+}
+/* Nächster Pegel der Wasserstraßen- und Schifffahrtsverwaltung (PEGELONLINE) */
+let pegel=null;
+async function loadPegel(){
+  const pl=state.place;if(!pl)return;
+  const key=pl.lat.toFixed(3)+','+pl.lon.toFixed(3);
+  if(!pegel||pegel.key!==key||Date.now()-pegel.at>300000){
+    try{
+      const u='https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json?latitude='+pl.lat.toFixed(4)+'&longitude='+pl.lon.toFixed(4)+
+        '&radius=25&includeTimeseries=true&includeCurrentMeasurement=true';
+      const r=await fetch(u);if(!r.ok)throw new Error(r.status);
+      const list=(await r.json()).filter(x=>x.latitude!=null&&(x.timeseries||[]).some(t=>t.shortname==='W'&&t.currentMeasurement));
+      list.sort((a,b)=>dist([a.latitude,a.longitude],[pl.lat,pl.lon])-dist([b.latitude,b.longitude],[pl.lat,pl.lon]));
+      pegel={key,at:Date.now(),st:list[0]||null};
+    }catch(e){pegel={key,at:Date.now()-240000,st:null};}
+  }
+  paintPegel();
+}
+const title=s=>String(s||'').toLowerCase().replace(/(^|[\s\-(\/])([a-zäöü])/g,(m,a,b)=>a+b.toUpperCase());
+function paintPegel(){
+  const a=$('pegel');if(!a||!pegel)return;
+  const st=pegel.st;if(!st){a.hidden=true;return;}
+  const ts=st.timeseries.find(t=>t.shortname==='W'),cm=ts.currentMeasurement;
+  const trend={'1':'↗ steigend','0':'→ gleichbleibend','-1':'↘ fallend'}[String(cm.trend)]||'';
+  a.href='https://www.pegelonline.wsv.de/gast/stammdaten?pegelnr='+encodeURIComponent(st.number);
+  const left=el('span');left.append('Pegel '+title(st.longname)+(st.water?' ('+title(st.water.longname)+')':''));
+  const extra=cm.stateNswHsw==='high'?' · über HSW':'';
+  left.appendChild(el('small',null,(trend?trend+' · ':'')+'Stand '+hhmm(Date.parse(cm.timestamp))+extra));
+  const right=el('b','num',nf(cm.value,0)+' '+(ts.unit||'cm'));
+  const q=(st.timeseries||[]).find(t=>t.shortname==='Q'&&t.currentMeasurement),va=(st.timeseries||[]).find(t=>t.shortname==='VA'&&t.currentMeasurement);
+  if(q)left.appendChild(el('small',null,'Abfluss '+nf(q.currentMeasurement.value,0)+' '+(q.unit||'m³/s')));
+  if(va)left.appendChild(el('small',null,'Strömung '+nf(va.currentMeasurement.value,2)+' '+(va.unit||'m/s')));
+  a.replaceChildren(left,right);a.hidden=false;paintRow();
+}
+let geoTimer=null;
+function renderPlacePicker(){
+  $('shTitle').textContent='Mein Ort wählen';
+  const body=$('shBody');body.replaceChildren();
+  body.appendChild(el('p','hint','Ein Ort am Wasser, z. B. dein Bootssteg oder eine Brücke. Du siehst dann, welche Schiffe dort vorbeikommen, und den nächsten Pegel.'));
+  const inp=el('input','field');inp.id='placeQ';inp.type='search';inp.placeholder='Ort suchen, z. B. Mannheim Neckarspitze';inp.autocomplete='off';
+  inp.setAttribute('aria-label','Ort suchen');
+  const acts=el('div','acts');
+  const mid=el('button','btn','Kartenmitte übernehmen');mid.type='button';mid.id='placeCenter';
+  mid.onclick=()=>{const c=map.getCenter();setPlace({name:'Kartenmitte',lat:+c.lat.toFixed(5),lon:+c.lng.toFixed(5)});nameFromMap(c);openSheet('pass');};
+  const here=el('button','btn','Mein Standort');here.type='button';
+  here.onclick=()=>locate(ll=>{setPlace({name:'Mein Standort',lat:+ll[0].toFixed(5),lon:+ll[1].toFixed(5)});nameFromMap({lat:ll[0],lng:ll[1]});openSheet('pass');});
+  acts.append(mid,here);
+  if(state.place){const rs=el('button','btn','Zurücksetzen');rs.type='button';rs.id='placeReset';rs.onclick=()=>{setPlace(null);renderPlacePicker();};acts.appendChild(rs);}
+  const ul=el('ul','rows');ul.id='placeRes';
+  body.append(inp,acts,ul);
+  inp.oninput=()=>{clearTimeout(geoTimer);geoTimer=setTimeout(async()=>{
+    const q=inp.value.trim();if(q.length<3){ul.replaceChildren();return;}
+    try{
+      const b=map.getBounds().pad(2);
+      const u='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&accept-language=de&q='+encodeURIComponent(q)+
+        '&viewbox='+[b.getWest(),b.getNorth(),b.getEast(),b.getSouth()].map(x=>x.toFixed(3)).join(',');
+      const r=await fetch(u,{headers:{accept:'application/json'}});const res=r.ok?await r.json():[];
+      ul.replaceChildren();
+      for(const m of res){
+        const li=el('li'),bt=el('button','row');bt.type='button';bt.style.gridTemplateColumns='minmax(0,1fr)';
+        const name=m.name||m.display_name.split(',')[0];
+        const d=el('span','d',name);d.appendChild(el('small',null,m.display_name));
+        bt.appendChild(d);
+        bt.onclick=()=>{setPlace({name,lat:+(+m.lat).toFixed(5),lon:+(+m.lon).toFixed(5)});map.setView([+m.lat,+m.lon],Math.max(map.getZoom(),13));openSheet('pass');};
+        li.appendChild(bt);ul.appendChild(li);
+      }
+      if(!ul.children.length)ul.appendChild(el('li','hint','Nichts gefunden.'));
+    }catch(e){ul.replaceChildren(el('li','hint','Suche gerade nicht erreichbar.'));}
+  },600);};
+  inp.focus();
+}
+/* Name für einen Kartenpunkt (OpenStreetMap), damit oben nicht nur „Kartenmitte“ steht */
+async function nameFromMap(c){
+  try{
+    const r=await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&accept-language=de&lat='+c.lat.toFixed(5)+'&lon='+c.lng.toFixed(5));
+    const j=await r.json(),a=j.address||{};
+    const n=a.suburb||a.city_district||a.quarter||a.village||a.town||a.city||j.name;
+    if(n&&state.place&&Math.abs(state.place.lat-c.lat)<1e-4){state.place.name=n;store.set('place',state.place);paintPlace();if(state.sheet==='pass')$('shTitle').replaceChildren(el('span',null,'Vorbeifahrten '),n);}
+  }catch(e){}
+}
+
+
+
+/* Flüsse und Kanäle aus OpenStreetMap (Overpass), für den sichtbaren Ausschnitt, 30 min zwischengespeichert */
+const WAYS_TTL=864e5;   // Flussverlauf ändert sich kaum: 24 h behalten
+let wBox=null,wAt=0,wBusy=false;
+const slim=els=>els.filter(w=>w.nodes&&w.geometry).map(w=>({nodes:w.nodes,geometry:w.geometry,tags:{name:(w.tags||{}).name,cemt:(w.tags||{}).cemt,waterway:(w.tags||{}).waterway}}));
+async function loadWays(){
+  if(map.getZoom()<MIN_ZOOM||document.hidden||wBusy)return;
+  if(wBox&&wBox.contains(map.getBounds())&&Date.now()-wAt<WAYS_TTL)return;
+  const b=map.getBounds().pad(.6);wBusy=true;
+  try{
+    const q='[out:json][timeout:30];way["waterway"~"^(river|canal)$"]('+[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].map(x=>x.toFixed(5)).join(',')+');out geom;';
+    const r=await overpass(q);
+    if(!r.ok)throw new Error(r.status);
+    const els=(await r.json()).elements||[],net=buildNet(els);
+    if(net.edges.length){WN=net;wver++;wState='ok';kv.set('ways',{at:Date.now(),box:[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()],els:slim(els)});}else wState='leer';
+    wBox=b;wAt=Date.now();
+  }catch(e){wAt=Date.now()-WAYS_TTL+300000;wState=WN?'ok':'Abruf fehlgeschlagen';}finally{wBusy=false;}   // bei Fehler in ca. 5 min neu versuchen
+  render();
+}
+
+/* ---------- Schifffahrtszeichen: ein Schalter, fertige OpenSeaMap-Kacheln ---------- */
+function applySea(){
+  if(state.sea&&!map.hasLayer(seaTiles))seaTiles.addTo(map);
+  if(!state.sea&&map.hasLayer(seaTiles))map.removeLayer(seaTiles);
+  paintAttrib();
+}
+
+/* ---------- Häfen (OpenStreetMap), Hafenblatt mit Schiffen im Hafen, Pegel und Wikipedia ---------- */
+const PORT_ZOOM=11,PORT_LABEL_ZOOM=13,PORT_TTL=7*864e5;
+const PORT_KIND={hafen:'Hafen',becken:'Hafenbecken',marina:'Sportboothafen',faehre:'Fähranleger'};
+const CARGO={general:'Stückgut',container:'Container',liquid_bulk:'Flüssiggut',dry_bulk:'Schüttgut',passengers:'Passagiere',vehicles:'Fahrzeuge',oil:'Öl',chemical:'Chemie',bulk:'Schüttgut',cargo:'Güter',roro:'Roll-on/Roll-off',fishing:'Fischerei'};
+const portLayer=L.layerGroup().addTo(map);
+let portData=[],portBox=null,portAt=0,portBusy=false,portSel=null;
+const portFilter=b=>'(nwr["harbour"="yes"]'+b+';nwr["landuse"="harbour"]'+b+';nwr["industrial"="port"]'+b+';nwr["landuse"="port"]'+b+';nwr["seamark:type"="harbour"]'+b+';nwr["leisure"="marina"]'+b+';nwr["amenity"="ferry_terminal"]'+b+';nwr["waterway"="dock"]["name"]'+b+';)';
+function portKindOf(t){return t.industrial==='port'||t.landuse==='port'||t.landuse==='harbour'||t['seamark:type']==='harbour'||t.harbour==='yes'&&!t.leisure&&!t.amenity&&!t.waterway?'hafen':t.waterway==='dock'?'becken':t.leisure==='marina'?'marina':t.amenity==='ferry_terminal'?'faehre':'hafen';}
+const KIND_RANK={hafen:0,becken:1,marina:2,faehre:3};
+/* Overpass-Antwort -> benannte Häfen; mehrere Einträge desselben Namens in der Nähe werden zusammengefasst */
+function parsePorts(els){
+  const out=[];
+  for(const e of els){
+    const t=e.tags||{},name=t.name||t['seamark:name'];if(!name)continue;
+    const bb=e.bounds?[e.bounds.minlat,e.bounds.minlon,e.bounds.maxlat,e.bounds.maxlon]:e.lat!=null?[e.lat,e.lon,e.lat,e.lon]:null;if(!bb)continue;
+    const it={id:e.type[0]+e.id,name,kind:portKindOf(t),bb,lat:(bb[0]+bb[2])/2,lon:(bb[1]+bb[3])/2,t};
+    const dup=out.find(o=>norm(o.name)===norm(name)&&dist([o.lat,o.lon],[it.lat,it.lon])<2500);
+    if(dup){
+      dup.t={...it.t,...dup.t};
+      dup.bb=[Math.min(dup.bb[0],bb[0]),Math.min(dup.bb[1],bb[1]),Math.max(dup.bb[2],bb[2]),Math.max(dup.bb[3],bb[3])];
+      dup.lat=(dup.bb[0]+dup.bb[2])/2;dup.lon=(dup.bb[1]+dup.bb[3])/2;
+      if(KIND_RANK[it.kind]<KIND_RANK[dup.kind])dup.kind=it.kind;
+    }else out.push(it);
+  }
+  return out;
+}
+/* Häfen, Vereine und Schleusen kommen aus einer gemeinsamen Overpass-Abfrage. Neue Ausschnitte werden zu den vorhandenen Daten
+   hinzugefügt (nichts verschwindet beim Verschieben); abgedeckte Ausschnitte merkt sich die Seite 7 Tage. */
+let placeBoxes=[],placeBusy=false,placeWant=false;
+const isPoiTags=t=>t.lock==='yes'||t.waterway==='lock_gate'||t.waterway==='lock'||t['seamark:type']==='lock_basin'||t.building==='boathouse'||t.club==='sport'||/rowing|canoe|kayak/.test(t.sport||'');
+function mergeById(old,add){const m=new Map(old.map(x=>[x.id,x]));for(const x of add)m.set(x.id,x);return[...m.values()].slice(-4000);}
+function savePlaces(){kv.set('places',{boxes:placeBoxes.map(b=>({at:b.at,box:b.box})),ports:portData,pois:poiData});}
+function placesCovered(){const v=map.getBounds();return placeBoxes.some(b=>Date.now()-b.at<PORT_TTL&&b.bounds.contains(v));}
+async function loadPorts(){
+  if(!(state.ports||state.clubs||state.locks)||map.getZoom()<PORT_ZOOM||document.hidden)return;
+  if(placeBusy){placeWant=true;return;}
+  if(placesCovered())return;
+  const b=map.getBounds().pad(.4);placeBusy=true;
+  try{
+    const bb='('+[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].map(x=>x.toFixed(5)).join(',')+')';
+    const r=await overpass('[out:json][timeout:25];('+portFilter(bb)+';'+POI_Q(bb)+';);out tags bb center 3000;');
+    const els=(await r.json()).elements||[];
+    const pe=[],oe=[];for(const e of els)(isPoiTags(e.tags||{})?oe:pe).push(e);
+    portData=mergeById(portData,parsePorts(pe));poiData=mergeById(poiData,parsePois(oe));
+    placeBoxes.push({at:Date.now(),box:[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()],bounds:b});
+    placeBoxes=placeBoxes.slice(-12);savePlaces();
+  }catch(e){}finally{placeBusy=false;}
+  paintPorts();paintPois();
+  if(placeWant){placeWant=false;setTimeout(loadPorts,100);}
+}
+function loadPois(){}
+function paintPorts(){
+  portLayer.clearLayers();
+  if(!state.ports||map.getZoom()<PORT_ZOOM)return;
+  const b=map.getBounds().pad(.1),z=map.getZoom(),lab=z>=PORT_LABEL_ZOOM;
+  for(const h of portData){
+    if(!b.contains([h.lat,h.lon]))continue;
+    if(!lab&&h.kind!=='hafen')continue;
+    const span=el('span',lab?'':'dot');span.appendChild(el('b',null,h.name));
+    const m=L.marker([h.lat,h.lon],{icon:L.divIcon({className:'',html:'<span class="hfm">'+span.outerHTML+'</span>',iconSize:[0,0]}),keyboard:false,zIndexOffset:-400});
+    m.on('click',()=>{pickPort(h);});
+    portLayer.addLayer(m);
+  }
+}
+/* Hafen auswählen: einem verfolgten Schiff wird nicht mehr gefolgt, die Karte zeigt den Hafen */
+function pickPort(h,fit){
+  portSel=h;
+  if(state.sel&&state.sel.follow){state.sel.follow=false;const fb=$('followBtn');if(fb)fb.setAttribute('aria-pressed','false');}
+  openSheet('port');
+  if(fit){const sh=$('sheet'),pad=sh&&!sh.hidden?Math.min(sh.offsetHeight,innerHeight*.6):0;map.fitBounds(L.latLngBounds([h.bb[0],h.bb[1]],[h.bb[2],h.bb[3]]),{paddingTopLeft:[40,150],paddingBottomRight:[40,40+pad],maxZoom:16});}
+}
+function shipsInPort(h){
+  const pad=.0015,out=[];
+  for(const s of state.ships.values()){
+    if(s.lat>=h.bb[0]-pad&&s.lat<=h.bb[2]+pad&&s.lon>=h.bb[1]-pad&&s.lon<=h.bb[3]+pad)out.push(s);
+  }
+  return out;
+}
+function portOfShip(s){
+  let best=null;
+  for(const h of portData){
+    if(s.lat<h.bb[0]-.0012||s.lat>h.bb[2]+.0012||s.lon<h.bb[1]-.0012||s.lon>h.bb[3]+.0012)continue;
+    const a=(h.bb[2]-h.bb[0])*(h.bb[3]-h.bb[1]);
+    if(!best||a<best.a)best={h,a};   // kleinste Fläche = genauester Eintrag (Becken vor Gesamthafen)
+  }
+  return best?best.h:null;
+}
+const wikiCache=store.get('wiki',{});
+async function wikiFor(t){
+  let lang='de',title=null;
+  const wp=t.wikipedia;
+  if(wp&&/^[a-z-]+:/.test(wp)){lang=wp.split(':')[0];title=wp.slice(lang.length+1);}
+  else if(t.wikidata){
+    const k='wd:'+t.wikidata;
+    if(!(k in wikiCache)){
+      try{
+        const r=await fetch('https://www.wikidata.org/w/api.php?action=wbgetentities&props=sitelinks&sitefilter=dewiki|enwiki&format=json&origin=*&ids='+encodeURIComponent(t.wikidata));
+        const e=((await r.json()).entities||{})[t.wikidata]||{},sl=e.sitelinks||{};
+        wikiCache[k]=sl.dewiki?'de:'+sl.dewiki.title:sl.enwiki?'en:'+sl.enwiki.title:null;
+      }catch(e){return undefined;}
+    }
+    const v=wikiCache[k];if(!v)return null;lang=v.split(':')[0];title=v.slice(lang.length+1);
+  }
+  if(!title)return null;
+  const key=lang+':'+title;
+  if(!(key in wikiCache)){
+    try{
+      const r=await fetch('https://'+lang+'.wikipedia.org/api/rest_v1/page/summary/'+encodeURIComponent(title.replace(/ /g,'_')));
+      if(!r.ok)throw new Error(r.status);
+      const j=await r.json();
+      wikiCache[key]=j.extract?{x:j.extract.slice(0,700),d:j.description||'',u:(j.content_urls&&j.content_urls.desktop&&j.content_urls.desktop.page)||''}:null;
+    }catch(e){return undefined;}
+  }
+  store.set('wiki',wikiCache);
+  return wikiCache[key];
+}
+function renderPort(){
+  const h=portSel;if(!h)return;const t=h.t;
+  $('shTitle').textContent=h.name;
+  const body=$('shBody');body.replaceChildren();
+  const dl=el('dl','facts'),add=(k,v)=>{if(v==null||v==='')return;dl.append(el('dt',null,k),el('dd',null,v));};
+  add('Art',PORT_KIND[h.kind]);
+  const cargo=[t.cargo,t.port,t['port:cargo']].filter(Boolean).join(';').split(';').map(x=>CARGO[x.trim()]||x.trim().replace(/_/g,' ')).filter((x,i,a)=>x&&a.indexOf(x)===i).join(', ');
+  add('Betreiber',t.operator);add('Güter / Verkehr',cargo);
+  add('Liegeplätze',t['capacity:berths']||t.capacity||t['seamark:harbour:berths']);
+  const addr=[[t['addr:street'],t['addr:housenumber']].filter(Boolean).join(' '),[t['addr:postcode'],t['addr:city']].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  add('Anschrift',addr);add('Öffnungszeiten',t.opening_hours);add('Telefon',t.phone||t['contact:phone']);
+  add('UN/LOCODE',t['ref:locode']||t['un:locode']||t.locode);
+  const ships=shipsInPort(h),still=ships.filter(isStill).length;
+  add('Jetzt im Hafenbereich',ships.length?ships.length+(ships.length===1?' Schiff':' Schiffe')+' ('+(ships.length-still)+' fahrend, '+still+' liegend)':'kein Schiff im geladenen Ausschnitt');
+  let g=null,gd=Infinity;
+  for(const x of gauges.values()){const d=dist([h.lat,h.lon],[x.lat,x.lon]);if(d<gd){gd=d;g=x;}}
+  if(g&&gd<20000)add('Nächster Pegel',g.name+' · '+Math.round(g.value)+' '+g.unit+' · '+nf(gd/1000,gd<10000?1:0)+' km');
+  if(dl.children.length)body.appendChild(dl);
+  if(ships.length){
+    const acts=el('div','acts');
+    for(const s of ships.slice().sort((a,b)=>(isStill(a)?1:0)-(isStill(b)?1:0)).slice(0,8)){const b=el('button','btn',s.name);b.type='button';b.onclick=()=>selectShip(s.m,true);acts.appendChild(b);}
+    body.appendChild(acts);
+  }
+  const wk=el('div','wikibox');body.appendChild(wk);
+  wikiFor(t).then(w=>{
+    if(portSel!==h||state.sheet!=='port')return;
+    if(!w)return;
+    wk.append(w.x);
+    const sm=el('small'),a=el('a',null,'Wikipedia ↗');a.href=w.u;a.target='_blank';a.rel='noopener';
+    sm.append('Text: ',a,' (CC BY-SA)');wk.appendChild(sm);
+  });
+  const mk=el('button','btn pri','Als Mein Ort');mk.type='button';
+  mk.onclick=()=>{setPlace({name:h.name,lat:+h.lat.toFixed(5),lon:+h.lon.toFixed(5)});openSheet('pass');};
+  const act=el('div','acts');act.appendChild(mk);body.appendChild(act);
+  const links=el('div','links'),web=t.website||t['contact:website']||t.url;
+  if(web&&/^https?:\/\//.test(web)){const a=el('a',null,'Website ↗');a.href=web;a.target='_blank';a.rel='noopener';links.appendChild(a);}
+  const o=el('a',null,'OpenStreetMap ↗');o.href='https://www.openstreetmap.org/'+(h.id[0]==='n'?'node':h.id[0]==='w'?'way':'relation')+'/'+h.id.slice(1);o.target='_blank';o.rel='noopener';links.appendChild(o);
+  body.appendChild(links);
+  if(!web&&!addr&&!t.operator)body.appendChild(el('p','hint','Zu diesem Hafen sind in OpenStreetMap kaum Angaben eingetragen.'));
+}
+/* Hafen am Start oder Ziel eines Schiffs öffnen (aus dem Zwischenspeicher, sonst kurze Abfrage im Umkreis) */
+async function openPortAt(ll){
+  const near=()=>{let b=null,bd=6000;for(const h of portData){const d=dist(ll,[h.lat,h.lon]);if(d<bd){bd=d;b=h;}}return b;};
+  let h=near();
+  if(!h){
+    note('Suche Hafen …',false,15000);
+    try{
+      const c=ll[0].toFixed(5)+','+ll[1].toFixed(5);
+      const r=await overpass('[out:json][timeout:20];'+portFilter('(around:6000,'+c+')')+';out tags bb 200;');
+      const add=parsePorts((await r.json()).elements||[]);
+      for(const x of add)if(!portData.some(o=>o.id===x.id))portData.push(x);
+      h=near();state.note=null;
+    }catch(e){note('Hafen gerade nicht abrufbar.',true,5000);return;}
+  }
+  if(!h){note('In der Nähe ist im Kartenmaterial kein benannter Hafen eingetragen.',false,4000);return;}
+  pickPort(h,true);
+}
+
+
+/* ---------- Ruder- und Kanuvereine sowie Schleusen (OpenStreetMap), antippbar mit Telefonnummer ---------- */
+const POI_KIND={club:{n:'Verein',i:'🚣',cls:'club'},lock:{n:'Schleuse',i:'🔒',cls:'lock'}};
+const poiLayer=L.layerGroup().addTo(map);
+let poiData=[],poiBox=null,poiAt=0,poiBusy=false,poiSel=null;
+const POI_Q=b=>'('+
+  'nwr["club"="sport"]["sport"~"rowing|canoe|kayak"]["name"]'+b+';'+
+  'nwr["sport"~"rowing|canoe|kayak"]["leisure"~"sports_centre|sports_club|club"]["name"]'+b+';'+
+  'nwr["building"="boathouse"]["name"]'+b+';'+
+  'nwr["lock"="yes"]["name"]'+b+';nwr["waterway"="lock_gate"]["name"]'+b+';nwr["seamark:type"="lock_basin"]["name"]'+b+';'+
+  'nwr["waterway"="lock"]["name"]'+b+';)';
+function parsePois(els){
+  const out=[];
+  for(const e of els){
+    const t=e.tags||{},name=t.name;if(!name)continue;
+    const lat=e.lat!=null?e.lat:e.center&&e.center.lat,lon=e.lon!=null?e.lon:e.center&&e.center.lon;if(lat==null)continue;
+    const kind=(t.lock==='yes'||t.waterway==='lock_gate'||t.waterway==='lock'||t['seamark:type']==='lock_basin')?'lock':'club';
+    const it={id:e.type[0]+e.id,name,kind,lat,lon,t};
+    const dup=out.find(o=>o.kind===kind&&norm(o.name)===norm(name)&&dist([o.lat,o.lon],[lat,lon])<(kind==='lock'?1500:300));
+    if(dup)dup.t={...it.t,...dup.t};else out.push(it);
+  }
+  return out;
+}
+function paintPois(){
+  poiLayer.clearLayers();
+  if(map.getZoom()<PORT_ZOOM)return;
+  const b=map.getBounds().pad(.1),lab=map.getZoom()>=PORT_LABEL_ZOOM;
+  for(const h of poiData){
+    if(h.kind==='club'?!state.clubs:!state.locks)continue;
+    if(!b.contains([h.lat,h.lon]))continue;
+    const k=POI_KIND[h.kind],span=el('span',lab?'':'dot');span.dataset.i=k.i;span.appendChild(el('b',null,h.name));
+    const m=L.marker([h.lat,h.lon],{icon:L.divIcon({className:'',html:'<span class="pom '+k.cls+'">'+span.outerHTML+'</span>',iconSize:[0,0]}),keyboard:false,zIndexOffset:-300});
+    m.on('click',()=>{pickPoi(h);});
+    poiLayer.addLayer(m);
+  }
+}
+function pickPoi(h){
+  poiSel=h;
+  if(state.sel&&state.sel.follow){state.sel.follow=false;const fb=$('followBtn');if(fb)fb.setAttribute('aria-pressed','false');}
+  openSheet('poi');
+}
+function telHref(v){return 'tel:'+String(v).split(';')[0].replace(/[^+\d]/g,'');}
+function renderPoi(){
+  const h=poiSel;if(!h)return;const t=h.t,k=POI_KIND[h.kind];
+  $('shTitle').textContent=h.name;
+  const body=$('shBody');body.replaceChildren();
+  const dl=el('dl','facts'),add=(a,v)=>{if(v==null||v==='')return;dl.append(el('dt',null,a),el('dd',null,v));};
+  add('Art',k.n);
+  const phone=t.phone||t['contact:phone']||t['contact:mobile']||t.mobile;
+  const tel=phone?String(phone).split(';').map(x=>x.trim()).filter(Boolean):[];
+  if(tel.length){const dd=el('dd');tel.forEach((x,i)=>{if(i)dd.append(', ');const a=el('a',null,x);a.href=telHref(x);dd.appendChild(a);});dl.append(el('dt',null,'Telefon'),dd);}
+  const mail=t.email||t['contact:email'];
+  if(mail){const dd=el('dd'),a=el('a',null,mail);a.href='mailto:'+mail;dd.appendChild(a);dl.append(el('dt',null,'E-Mail'),dd);}
+  const vhf=t['vhf_channel']||t['contact:vhf']||t['seamark:radio_station:channel']||t['communication:vhf']||t['seamark:lock_basin:vhf'];
+  add('UKW-Kanal',vhf);add('Betreiber',t.operator);
+  if(h.kind==='lock'){
+    add('Länge',t.maxlength?t.maxlength+' m':null);add('Breite',t.maxwidth?t.maxwidth+' m':null);
+    add('Durchfahrtshöhe',t.maxheight?t.maxheight+' m':null);add('Hub',(t['lock:height']||t.height)?(t['lock:height']||t.height)+' m':null);
+    add('Nummer',t.lock_ref||t.ref);
+  }
+  const addr=[[t['addr:street'],t['addr:housenumber']].filter(Boolean).join(' '),[t['addr:postcode'],t['addr:city']].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  add('Anschrift',addr);add('Öffnungszeiten',t.opening_hours);
+  let g=null,gd=Infinity;
+  for(const x of gauges.values()){const d=dist([h.lat,h.lon],[x.lat,x.lon]);if(d<gd){gd=d;g=x;}}
+  if(g&&gd<15000)add('Nächster Pegel',g.name+' · '+Math.round(g.value)+' '+g.unit+' · '+nf(gd/1000,gd<10000?1:0)+' km');
+  if(dl.children.length)body.appendChild(dl);
+  const wk=el('div','wikibox');body.appendChild(wk);
+  wikiFor(t).then(w=>{
+    if(poiSel!==h||state.sheet!=='poi'||!w)return;
+    wk.append(w.x);const sm=el('small'),a=el('a',null,'Wikipedia ↗');a.href=w.u;a.target='_blank';a.rel='noopener';sm.append('Text: ',a,' (CC BY-SA)');wk.appendChild(sm);
+  });
+  const acts=el('div','acts');
+  if(tel.length){const c=el('a','btn pri','Anrufen');c.href=telHref(tel[0]);c.style.textDecoration='none';acts.appendChild(c);}
+  const mk=el('button','btn','Als Mein Ort');mk.type='button';
+  mk.onclick=()=>{setPlace({name:h.name,lat:+h.lat.toFixed(5),lon:+h.lon.toFixed(5)});openSheet('pass');};
+  acts.appendChild(mk);body.appendChild(acts);
+  const links=el('div','links'),web=t.website||t['contact:website']||t.url;
+  if(web&&/^https?:\/\//.test(web)){const a=el('a',null,'Website ↗');a.href=web;a.target='_blank';a.rel='noopener';links.appendChild(a);}
+  const o=el('a',null,'OpenStreetMap ↗');o.href='https://www.openstreetmap.org/'+(h.id[0]==='n'?'node':h.id[0]==='w'?'way':'relation')+'/'+h.id.slice(1);o.target='_blank';o.rel='noopener';links.appendChild(o);
+  if(h.kind==='lock'){const e=el('a',null,'ELWIS Schleuseninformationen ↗');e.href='https://www.elwis.de';e.target='_blank';e.rel='noopener';links.appendChild(e);}
+  body.appendChild(links);
+  if(h.kind==='lock')body.appendChild(el('p','hint','Amtliche Betriebszeiten und aktuelle Sperrungen der Bundesschleusen stehen bei ELWIS (Menü „Schleuseninformationen“), nicht in dieser Karte.'));
+  if(!tel.length&&!web&&!mail)body.appendChild(el('p','hint','Telefon und Website sind in OpenStreetMap für diesen Eintrag nicht hinterlegt.'));
+}
+
+/* ---------- Pegel auf der Karte (PEGELONLINE, WSV) ---------- */
+const PEGEL_ZOOM=10;
+const gauges=new Map(),gaugeLayer=L.layerGroup().addTo(map);
+let gaugeLast=null,gaugeBusy=false,gaugeSel=null;
+const TREND={'1':'steigend','0':'gleichbleibend','-1':'fallend'},TREND_ARROW={'1':'↗','0':'→','-1':'↘'};
+async function loadGauges(){
+  if(!state.pegel||map.getZoom()<PEGEL_ZOOM||document.hidden||gaugeBusy)return;
+  const b=map.getBounds(),c=map.getCenter(),rv=dist([b.getSouth(),b.getWest()],[b.getNorth(),b.getEast()])/2000;
+  if(gaugeLast&&Date.now()-gaugeLast.at<300000&&dist([c.lat,c.lng],gaugeLast.c)/1000+rv<=gaugeLast.r){paintGauges();return;}
+  const r=Math.min(100,Math.ceil(rv*1.4));
+  gaugeBusy=true;
+  try{
+    const u='https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json?latitude='+c.lat.toFixed(4)+'&longitude='+c.lng.toFixed(4)+
+      '&radius='+r+'&includeTimeseries=true&includeCurrentMeasurement=true&timeseries=W';
+    const res=await fetch(u);if(!res.ok)throw new Error(res.status);
+    for(const st of await res.json()){
+      const ts=(st.timeseries||[]).find(t=>t.shortname==='W'&&t.currentMeasurement);
+      if(!ts||st.latitude==null)continue;
+      const m=ts.currentMeasurement;
+      gauges.set(st.number,{number:st.number,name:title(st.longname),water:st.water?title(st.water.longname):'',km:st.km,lat:st.latitude,lon:st.longitude,
+        value:m.value,unit:ts.unit||'cm',trend:m.trend,ts:Date.parse(m.timestamp),nsw:m.stateNswHsw,mnw:m.stateMnwMhw});
+    }
+    gaugeLast={c:[c.lat,c.lng],r,at:Date.now()};store.set('gauges',[...gauges.values()]);
+  }catch(e){}finally{gaugeBusy=false;}
+  paintGauges();
+}
+function paintGauges(){
+  gaugeLayer.clearLayers();
+  if(!state.pegel||map.getZoom()<PEGEL_ZOOM)return;
+  const b=map.getBounds().pad(.1),big=map.getZoom()>=12;
+  for(const g of gauges.values()){
+    if(!b.contains([g.lat,g.lon]))continue;
+    const span=el('span',big?'':'dot');
+    if(big)span.textContent=Math.round(g.value);
+    const m=L.marker([g.lat,g.lon],{icon:L.divIcon({className:'',html:'<span class="pgm">'+span.outerHTML+'</span>',iconSize:[0,0]}),keyboard:false,zIndexOffset:-500});
+    m.on('click',()=>{gaugeSel=g;openSheet('gauge');});
+    gaugeLayer.addLayer(m);
+  }
+  paintAttrib();
+}
+const NSW={low:'unter Niedrigwasser',high:'über Hochwasser',normal:'normal'};
+function renderGauge(){
+  const g=gaugeSel;if(!g)return;
+  $('shTitle').replaceChildren(el('span',null,'Pegel '),g.name);
+  const body=$('shBody');body.replaceChildren();
+  const row=el('div','nowrow'),now=el('div','now',g.water?g.water+(g.km!=null?', km '+nf(g.km,1):''):'');
+  now.appendChild(el('small','num',(TREND[String(g.trend)]?TREND_ARROW[String(g.trend)]+' '+TREND[String(g.trend)]+' · ':'')+'Stand '+hhmm(g.ts)));
+  const sp=el('div','speed num',nf(g.value,0));sp.appendChild(el('small',null,g.unit+' Pegelstand'));
+  row.append(now,sp);body.appendChild(row);
+  const dl=el('dl','facts');
+  if(NSW[g.nsw]&&g.nsw!=='normal')dl.append(el('dt',null,'Lage'),el('dd',null,NSW[g.nsw]));
+  dl.append(el('dt',null,'Nummer'),el('dd',null,String(g.number)));
+  if(dl.children.length)body.appendChild(dl);
+  const acts=el('div','acts');
+  const mk=el('button','btn pri','Als Mein Ort');mk.type='button';
+  mk.onclick=()=>{setPlace({name:g.name,lat:+g.lat.toFixed(5),lon:+g.lon.toFixed(5)});openSheet('pass');};
+  const a=el('a','btn','Pegelonline ↗');a.href='https://www.pegelonline.wsv.de/gast/stammdaten?pegelnr='+encodeURIComponent(g.number);a.target='_blank';a.rel='noopener';a.style.textDecoration='none';a.style.color='inherit';
+  acts.append(mk,a);body.appendChild(acts);
+}
+
+/* ---------- Suche ---------- */
+function findShip(){
+  const q=state.query;if(!q)return;
+  const hits=[...state.ships.values()].filter(s=>matches(s,q)).sort((a,b)=>(isStill(a)?1:0)-(isStill(b)?1:0)||a.name.localeCompare(b.name));
+  if(!hits.length){note('Kein Schiff „'+state.queryRaw+'“ im geladenen Ausschnitt.',true,8000);return;}
+  if(hits.length===1){selectShip(hits[0].m,true);return;}
+  state.found=hits.slice(0,40);setTab('map',true);openSheet('find');
+}
+function renderFind(){
+  $('shTitle').textContent=state.found.length+' Treffer für „'+state.queryRaw+'“';
+  const body=$('shBody');body.replaceChildren();
+  const ul=el('ul','rows'),now=nowSec();
+  for(const s of state.found){
+    const li=el('li'),b=el('button','row');b.type='button';b.style.gridTemplateColumns='auto minmax(0,1fr)';
+    const d=el('span','d',typeLabel(s.t));d.appendChild(el('small',null,(isStill(s)?'liegt':'unterwegs'+(s.d?' nach '+destLabel(s.d):''))+' · Meldung '+ago(now-s.ts)));
+    b.append(el('span','badge c-'+s.cat,s.name),d);
+    b.onclick=()=>selectShip(s.m,true);li.appendChild(b);ul.appendChild(li);
+  }
+  body.appendChild(ul);
+}
+
+/* ---------- Was ist neu (liest CHANGELOG.md aus dem Repo) ---------- */
+let news=null;
+async function loadNews(){
+  try{
+    const r=await fetch('CHANGELOG.md',{cache:'no-cache'});if(!r.ok)return;
+    news=parseChangelog(await r.text());if(!news.length)return;
+    const seen=store.get('news',null),latest=news[0].v;
+    if(seen==null&&!['place','favs','cats'].some(k=>store.get(k,null)!=null)){store.set('news',latest);return;}
+    if(seen===latest)return;
+    const fresh=seen==null?news.slice(0,1):news.filter(e=>e.v>seen);
+    const first=(fresh[0]||news[0]).items[0],n=fresh.reduce((a,e)=>a+e.items.length,0);
+    $('newsOpen').replaceChildren(el('b',null,'Neu: '),first+(n>1?' (+'+(n-1)+')':''));
+    $('news').hidden=false;
+  }catch(e){}
+}
+function markNewsSeen(){if(news&&news.length)store.set('news',news[0].v);$('news').hidden=true;}
+function renderNews(){
+  $('shTitle').textContent='Was ist neu';
+  const body=$('shBody');body.replaceChildren();
+  if(!news||!news.length){body.appendChild(el('p','hint','Die Liste der Neuerungen lässt sich gerade nicht laden.'));return;}
+  const box=el('div','newsbox');
+  for(const e of news){
+    const d=/^\d{4}-\d{2}-\d{2}$/.test(e.v)?new Date(e.v+'T12:00:00').toLocaleDateString('de-DE',{day:'numeric',month:'long',year:'numeric'}):e.v;
+    box.appendChild(el('h3',null,d));
+    const ul=el('ul');for(const it of e.items)ul.appendChild(el('li',null,it));box.appendChild(ul);
+  }
+  body.appendChild(box);markNewsSeen();
+}
+function newsLink(){const b=el('button','newslink','Was ist neu?');b.type='button';b.onclick=async()=>{if(!news)await loadNews();openSheet('news');};return b;}
+function footLinks(){const d=el('div');d.style.cssText='display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:14px;align-self:flex-start';const n=newsLink(),a=aboutLink();n.style.margin='0';d.append(n,a);return d;}
+function aboutLink(){const b=el('button','newslink','Über Ruderradar');b.type='button';b.style.marginTop='0';b.onclick=()=>openSheet('about');return b;}
+function renderAbout(){
+  $('shTitle').textContent='Über Ruderradar';
+  const body=$('shBody');body.replaceChildren();
+  const a=(t,u)=>{const x=el('a',null,t);x.href=u;x.target='_blank';x.rel='noopener noreferrer';return x;};
+  const box=el('div','newsbox');
+  box.appendChild(el('p',null,'Ruderradar ist ein Ableger des Schiffsradars für Ruderer: Ampel, Wetter, Wind, Pegel, Abfluss, Sonnenzeiten und Regatten für deinen Bootssteg, dazu die Schiffe mit Vorbeifahrten. Es ist eine einzelne statische Seite ohne Konto und ohne Tracking. Deine Anfragen gehen direkt von deinem Gerät zu den Datenanbietern, gespeichert wird nur auf deinem Gerät.'));
+  box.appendChild(el('h3',null,'Daten und Rechteinhaber'));
+  const ul=el('ul'),li=(...n)=>{const x=el('li');x.append(...n);ul.appendChild(x);};
+  li(el('b',null,'Schiffspositionen: '),a('Open Waters AIS','https://openwaters.io/ais/'),'; als Rückfall ',a('aisstream.io','https://aisstream.io'),'. AIS-Meldungen stammen von Landstationen und Schiffen.');
+  li(el('b',null,'Grundkarte: '),'© Esri und © ',a('OpenStreetMap-Mitwirkende','https://www.openstreetmap.org/copyright'),' (ODbL).');
+  li(el('b',null,'Flussverlauf, Wasserwege und Ortssuche: '),'© ',a('OpenStreetMap-Mitwirkende','https://www.openstreetmap.org/copyright'),' (ODbL), über Overpass und Nominatim.');
+  li(el('b',null,'Schifffahrtszeichen: '),'© ',a('OpenSeaMap','https://www.openseamap.org'),'.');
+  li(el('b',null,'Vereine und Schleusen: '),'© ',a('OpenStreetMap-Mitwirkende','https://www.openstreetmap.org/copyright'),' (ODbL), von Freiwilligen gepflegt. Angaben können fehlen oder veraltet sein.');
+  li(el('b',null,'Häfen: '),'© ',a('OpenStreetMap-Mitwirkende','https://www.openstreetmap.org/copyright'),' (ODbL); Beschreibungen aus ',a('Wikipedia','https://de.wikipedia.org'),' (CC BY-SA), soweit der Hafen dort verknüpft ist.');
+  li(el('b',null,'Pegelstände: '),'© Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV), über ',a('PEGELONLINE','https://www.pegelonline.wsv.de'),'.');
+  box.appendChild(ul);
+  box.appendChild(el('p','hint','Unten rechts auf der Karte stehen jeweils nur die Rechteinhaber der Daten, die gerade zu sehen sind.'));
+  box.appendChild(el('h3',null,'Programm'));
+  const p=el('p');p.append('Quelltext und Lizenz (MIT): ',a('github.com/SquaredP/schiffsradar','https://github.com/SquaredP/schiffsradar'),'. Positionen sind Schätzungen und ersetzen keine Navigation.');
+  box.appendChild(p);
+  body.appendChild(box);
+}
+$('newsOpen').onclick=()=>openSheet('news');
+$('newsX').onclick=markNewsSeen;
+
+/* ---------- Blatt und Reiter ---------- */
+/* Stufen des Blattes auf dem Handy: kompakt, halb, voll. Beim Öffnen kompakt, nur das Blatt des verfolgten Fahrzeugs halb. */
+const SNAPS=['peek','half','full'];
+function setSnap(sn){$('sheet').dataset.snap=sn;map.invalidateSize();setTimeout(()=>map.invalidateSize(),260);}
+(()=>{
+  const g=$('shGrab');let y0=null,moved=false;
+  g.addEventListener('pointerdown',e=>{y0=e.clientY;moved=false;try{g.setPointerCapture(e.pointerId)}catch(_){}});
+  g.addEventListener('pointermove',e=>{if(y0!=null&&Math.abs(e.clientY-y0)>8)moved=true;});
+  g.addEventListener('pointerup',e=>{
+    if(y0==null)return;const dy=y0-e.clientY;y0=null;
+    const i=SNAPS.indexOf($('sheet').dataset.snap);
+    if(!moved)setSnap(SNAPS[(i+1)%3]);
+    else setSnap(SNAPS[Math.max(0,Math.min(2,i+(dy>0?1:-1)))]);
+  });
+  g.addEventListener('pointercancel',()=>{y0=null;});
+})();
+function openSheet(kind){
+  if(state.sheet!==kind)$('sheet').dataset.snap=kind==='ship'?'half':'peek';
+  closeMenu();
+  state.sheet=kind;$('sheet').hidden=false;$('shBadge').hidden=true;
+  if(kind==='ship')renderShipSheet();
+  if(kind==='pass')renderPass();
+  if(kind==='place')renderPlacePicker();
+  if(kind==='fav')renderFavs();
+  if(kind==='find')renderFind();
+  if(kind==='news')renderNews();
+  if(kind==='about')renderAbout();
+    if(kind==='port')renderPort();
+  if(kind==='poi')renderPoi();
+  if(kind==='gauge')renderGauge();
+  map.invalidateSize();paintTrack();
+}
+/* Schließen klappt nur das Blatt ein. Das Schiff bleibt verfolgt, bis die Kapsel oben mit × beendet wird. */
+function closeSheet(){state.sheet=null;$('sheet').hidden=true;setTab('map',true);map.invalidateSize();paintTrack();}
+function setTab(tab,quiet){
+  state.tab=tab;
+  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',String(b.dataset.tab===tab)));
+  if(quiet)return;
+  if(tab==='pass')openSheet(state.place?'pass':'place');
+  else if(tab==='fav')openSheet('fav');
+  else if(tab==='map'&&state.sheet&&state.sheet!=='ship'){state.sheet=null;$('sheet').hidden=true;if(state.sel)openSheet('ship');map.invalidateSize();}
+}
+document.querySelector('nav').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setTab(b.dataset.tab);});
+$('shClose').onclick=closeSheet;
+$('placeBtn').onclick=()=>{setTab('pass',true);openSheet('place');};
+$('placeClear').onclick=()=>{setPlace(null);if(state.sheet==='pass'||state.sheet==='place')openSheet('place');};
+
+
+/* ---------- Rudern: Sonne, Wetter, Ampel ---------- */
+/* Sonnenstand nach NOAA, h = Höhe in Grad (-0.833 Auf/Untergang, -6 bürgerliche Dämmerung) */
+function sunTimes(d,lat,lon,h){
+  const rad=Math.PI/180,J=Date.UTC(d.getFullYear(),d.getMonth(),d.getDate(),12)/864e5+2440587.5,n=Math.round(J-2451545);
+  const Js=2451545.0009-lon/360+n,M=(357.5291+0.98560028*(Js-2451545))%360;
+  const C=1.9148*Math.sin(M*rad)+0.02*Math.sin(2*M*rad)+0.0003*Math.sin(3*M*rad),L=(M+C+282.9372)%360;
+  const Jt=Js+0.0053*Math.sin(M*rad)-0.0069*Math.sin(2*L*rad),dec=Math.asin(Math.sin(L*rad)*Math.sin(23.4397*rad));
+  const cw=(Math.sin(h*rad)-Math.sin(lat*rad)*Math.sin(dec))/(Math.cos(lat*rad)*Math.cos(dec));
+  if(cw<-1||cw>1)return null;const w=Math.acos(cw)/rad/360,ms=j=>(j-2440587.5)*864e5;
+  return{rise:ms(Jt-w),set:ms(Jt+w)};
+}
+const WX_CODE={0:'klar',1:'überwiegend klar',2:'teils bewölkt',3:'bedeckt',45:'Nebel',48:'Reifnebel',51:'Niesel',53:'Niesel',55:'starker Niesel',61:'leichter Regen',63:'Regen',65:'starker Regen',66:'gefrierender Regen',67:'gefrierender Regen',71:'leichter Schnee',73:'Schnee',75:'starker Schnee',80:'Schauer',81:'Schauer',82:'heftige Schauer',85:'Schneeschauer',86:'Schneeschauer',95:'Gewitter',96:'Gewitter mit Hagel',99:'Gewitter mit Hagel'};
+let wx=null;
+async function loadWx(){
+  const pl=state.place;if(!pl)return;const key=pl.lat.toFixed(2)+','+pl.lon.toFixed(2);
+  if(!wx||wx.key!==key||Date.now()-wx.at>600000){
+    try{
+      const u='https://api.open-meteo.com/v1/forecast?latitude='+pl.lat.toFixed(3)+'&longitude='+pl.lon.toFixed(3)+
+        '&current=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m&hourly=wind_gusts_10m,weather_code&forecast_hours=3&timezone=auto&wind_speed_unit=kmh';
+      const r=await fetch(u);if(!r.ok)throw new Error(r.status);const j=await r.json();
+      wx={key,at:Date.now(),cur:j.current,hr:j.hourly};
+    }catch(e){wx={key,at:Date.now()-540000,cur:null};}
+  }
+  paintRow();
+}
+const RULES={gustRed:50,windRed:35,gustYel:35,windYel:25,coldYel:5};
+function rowVerdict(){
+  const pl=state.place,now=Date.now(),why=[];let lvl=0;const up=(l,t)=>{lvl=Math.max(lvl,l);why.push([l,t]);};
+  const civ=sunTimes(new Date(),pl.lat,pl.lon,-6),sun=sunTimes(new Date(),pl.lat,pl.lon,-0.833);
+  if(civ&&(now<civ.rise||now>civ.set))up(2,'Dunkel (außerhalb der bürgerlichen Dämmerung)');
+  else if(sun&&(now<sun.rise||now>sun.set))up(1,'Dämmerung, Licht nötig');
+  else if(sun&&sun.set-now<45*60000)up(1,'Sonnenuntergang in '+Math.round((sun.set-now)/60000)+' Minuten');
+  const c=wx&&wx.cur;
+  if(c){
+    const g=c.wind_gusts_10m,w=c.wind_speed_10m,code=c.weather_code;
+    const nextStorm=wx.hr&&(wx.hr.weather_code||[]).some(x=>x>=95);
+    if(code>=95)up(2,'Gewitter');else if(nextStorm)up(2,'Gewitter in den nächsten Stunden');
+    if(g>=RULES.gustRed||w>=RULES.windRed)up(2,'Sturm: Böen '+Math.round(g)+' km/h');
+    else if(g>=RULES.gustYel||w>=RULES.windYel)up(1,'Kräftiger Wind: Böen '+Math.round(g)+' km/h');
+    if(code===45||code===48)up(2,'Nebel');
+    if([65,67,75,82,86].includes(code))up(1,'Starker Niederschlag');
+    if(c.temperature_2m<RULES.coldYel)up(1,'Kalt ('+nf(c.temperature_2m,0)+' °C), Kälteschutz');
+  }else up(1,'Keine Wetterdaten');
+  const st=pegel&&pegel.st,ts=st&&st.timeseries.find(t=>t.shortname==='W'),cm=ts&&ts.currentMeasurement;
+  if(cm&&cm.stateNswHsw==='high')up(2,'Pegel über höchstem Schifffahrtswasserstand');
+  else if(cm&&String(cm.trend)==='1')up(0,'Pegel steigt');
+  return{lvl,why,sun,civ};
+}
+function paintRow(){
+  const box=$('rowbox');if(!box||!state.place)return;
+  const v=rowVerdict(),c=wx&&wx.cur;
+  const A=[['var(--go)','Rudern möglich'],['var(--warn)','Mit Vorsicht'],['var(--stop)','Nicht rudern']][v.lvl];
+  const amp=el('div','amp'),dot=el('i');dot.style.setProperty('--a',A[0]);amp.append(dot,A[1]);
+  const ul=el('ul');for(const [l,t] of v.why)ul.appendChild(el('li',null,t));
+  const dl=el('dl'),row=(k,t)=>{dl.append(el('dt',null,k),el('dd',null,t));};
+  if(c){
+    row('Wetter',(WX_CODE[c.weather_code]||'–')+', '+nf(c.temperature_2m,0)+' °C');
+    row('Wind',Math.round(c.wind_speed_10m)+' km/h aus '+compass(c.wind_direction_10m)+', Böen '+Math.round(c.wind_gusts_10m)+' km/h');
+  }
+  if(v.sun)row('Sonne','↑ '+hhmm(v.sun.rise)+' · ↓ '+hhmm(v.sun.set));
+  if(v.civ)row('Dämmerung','bis '+hhmm(v.civ.rise)+' · ab '+hhmm(v.civ.set));
+  box.replaceChildren(amp);if(v.why.length)box.appendChild(ul);box.appendChild(dl);
+  box.appendChild(el('p','hint','Faustregel, keine Freigabe. Es gelten die Ruderordnung deines Vereins und die Entscheidung der Verantwortlichen. Wetter: Open-Meteo.'));
+}
+
+/* ---------- Regatten (regatten.json) ---------- */
+const regLayer=L.layerGroup().addTo(map);let regData=[];
+fetch('regatten.json',{cache:'no-cache'}).then(r=>r.ok?r.json():[]).then(j=>{regData=Array.isArray(j)?j:(j.regatten||[]);paintRegattas();}).catch(()=>{});
+function paintRegattas(){
+  regLayer.clearLayers();if(!state.regatta)return;
+  const today=new Date().toISOString().slice(0,10);
+  for(const r of regData){
+    if(!r.lat||!r.lon||(r.bis||r.von)<today)continue;
+    const d=new Date(r.von+'T12:00'),lab=d.toLocaleDateString('de-DE',{day:'numeric',month:'numeric'});
+    const m=L.marker([r.lat,r.lon],{icon:L.divIcon({className:'',html:'<span class="regm">📅 '+lab+'</span>',iconSize:[0,0]}),zIndexOffset:200});
+    const box=el('div');box.appendChild(el('b',null,r.name));
+    box.appendChild(el('div',null,new Date(r.von+'T12:00').toLocaleDateString('de-DE')+(r.bis&&r.bis!==r.von?' – '+new Date(r.bis+'T12:00').toLocaleDateString('de-DE'):'')));
+    if(r.ort)box.appendChild(el('div',null,r.ort+(r.strecke?' · '+r.strecke:'')));
+    if(r.link){const a=el('a',null,'Ausschreibung ↗');a.href=r.link;a.target='_blank';a.rel='noopener';box.appendChild(a);}
+    m.bindPopup(box);regLayer.addLayer(m);
+  }
+}
+setInterval(()=>{if(state.sheet==='pass'){loadWx();}},600000);
+
+/* ---------- Filter ---------- */
+/* Karten-Ebenen: auf breiten Bildschirmen einzelne Chips, auf schmalen ein Menü „Ebenen“ */
+const LAYERS=[{k:'sea',id:'seaChip',cls:'c-sonst',n:'Zeichen'},{k:'pegel',id:'pegelChip',cls:'c-pegel',n:'Pegel'},{k:'ports',id:'portChip',cls:'c-hafen',n:'Häfen'},{k:'clubs',id:'clubChip',cls:'c-club',n:'Vereine (Ruder und Kanu)'},{k:'locks',id:'lockChip',cls:'c-lock',n:'Schleusen'},{k:'regatta',id:'regChip',cls:'c-regatta',n:'Regatten'}];
+function toggleLayer(k){
+  state[k]=!state[k];store.set(k,state[k]);
+  if(k==='sea')applySea();
+  if(k==='clubs'||k==='locks')paintPois();
+  if(k==='ports'){if(state.ports)loadPorts();paintPorts();}
+  if(k==='pegel'){if(state.pegel)loadGauges();paintGauges();}
+  if(k==='regatta')paintRegattas();
+}
+function paintChips(){
+  const n=state.cats.size,k=CAT_ORDER.length;
+  $('typeTxt').textContent=(n===k?'Alle Typen':n?n+' von '+k+' Typen':'Keine Typen')+(state.still?' + liegende':'');
+  $('seaChip').setAttribute('aria-pressed',String(state.sea));
+  $('pegelChip').setAttribute('aria-pressed',String(state.pegel));
+  $('portChip').setAttribute('aria-pressed',String(state.ports));
+  $('clubChip').setAttribute('aria-pressed',String(state.clubs));
+  $('lockChip').setAttribute('aria-pressed',String(state.locks));
+  $('regChip').setAttribute('aria-pressed',String(state.regatta));
+  const on=LAYERS.filter(l=>state[l.k]).length;
+  $('layTxt').textContent='Ebenen · '+on+' von '+LAYERS.length;
+}
+/* Aufklappmenüs: „Typen“ (welche Schiffe) und „Namen“ (bei welchen Typen das Namensschild steht) */
+let menuKind=null;
+function closeMenu(){menuKind=null;$('menu').hidden=true;$('typeBtn').setAttribute('aria-expanded','false');$('layBtn').setAttribute('aria-expanded','false');}
+function renderMenu(){
+  const box=$('menu');
+  if(menuKind==='layers'){
+    box.replaceChildren(el('h3',null,'Diese Ebenen zeigen'));
+    for(const l of LAYERS){
+      const lab=el('label',l.cls),cb=el('input'),dot=el('i');cb.type='checkbox';cb.checked=!!state[l.k];
+      cb.onchange=()=>{toggleLayer(l.k);paintChips();render();paintPass(true);};
+      lab.append(cb,dot,el('span',null,l.n));box.appendChild(lab);
+    }
+    return;
+  }
+  const isType=true,keys=CAT_ORDER;
+  box.replaceChildren(el('h3',null,isType?'Diese Schiffstypen zeigen':'Diese Zeichen zeigen'));
+  const all=el('div','all'),a1=el('button',null,'Alle'),a2=el('button',null,'Keine');a1.type=a2.type='button';
+  const save=()=>store.set('cats',[...state.cats]);
+  const setAll=on=>{
+    state.cats=new Set(on?CAT_ORDER:[]);
+    save();paintChips();renderMenu();render();paintPass(true);
+  };
+  a1.onclick=()=>setAll(true);a2.onclick=()=>setAll(false);all.append(a1,a2);box.appendChild(all);
+  for(const k of keys){
+    const lab=el('label',isType?'c-'+k:''),cb=el('input'),dot=el('i');cb.type='checkbox';
+    cb.checked=state.cats.has(k);
+    cb.onchange=()=>{
+      cb.checked?state.cats.add(k):state.cats.delete(k);
+      save();paintChips();render();paintPass(true);
+    };
+    lab.append(cb,dot,el('span',null,CATS[k]));box.appendChild(lab);
+  }
+  if(isType){
+    const lab=el('label'),cb=el('input'),dot=el('i','ring');cb.type='checkbox';cb.checked=state.still;
+    cb.onchange=()=>{state.still=cb.checked;store.set('still',state.still);paintChips();render();paintPass(true);};
+    lab.append(cb,dot,el('span',null,'Liegende (festgemacht, vor Anker)'));
+    box.append(el('h3',null,'Zusätzlich'),lab);
+  }
+}
+function openMenu(kind){
+  if(menuKind===kind){closeMenu();return;}
+  if(state.sheet)closeSheet();
+  menuKind=kind;renderMenu();$('menu').hidden=false;
+  $('typeBtn').setAttribute('aria-expanded',String(kind==='type'));$('layBtn').setAttribute('aria-expanded',String(kind==='layers'));
+}
+/* composedPath statt closest: „Alle/Keine“ baut das Menü neu, das angeklickte Element ist dann schon abgehängt */
+document.addEventListener('click',e=>{if(menuKind&&!e.composedPath().some(n=>n.id==='menu'||n.id==='typeBtn'||n.id==='layBtn'))closeMenu();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu();});
+$('chips').addEventListener('click',e=>{
+  const c=e.target.closest('.chip');if(!c)return;
+  if(c.id==='typeBtn')return openMenu('type');
+  if(c.id==='layBtn')return openMenu('layers');
+  const ly=LAYERS.find(l=>l.id===c.id);if(ly)toggleLayer(ly.k);
+  paintChips();render();paintPass(true);
+});
+$('shipQ').addEventListener('input',e=>{state.queryRaw=e.target.value.trim();state.query=norm(e.target.value);render();paintPass(true);});
+$('shipQ').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.target.blur();findShip();}});
+
+/* ---------- Standort ---------- */
+function locate(cb){
+  if(!navigator.geolocation){setStatus('Dieser Browser gibt keinen Standort frei.',true);return;}
+  navigator.geolocation.getCurrentPosition(p=>cb([p.coords.latitude,p.coords.longitude]),
+    ()=>setStatus('Standort nicht verfügbar. Freigabe im Browser prüfen (nur über https).',true),{enableHighAccuracy:true,timeout:10000});
+}
+$('locBtn').onclick=()=>locate(ll=>{
+  if(meMarker)meMarker.setLatLng(ll);else meMarker=L.marker(ll,{icon:L.divIcon({className:'',html:'<span class="me"></span>',iconSize:[0,0]}),interactive:false}).addTo(map);
+  if(state.sel)state.sel.follow=false;
+  map.setView(ll,Math.max(map.getZoom(),13));
+});
+
+/* ---------- Takt ---------- */
+let moveT=null;
+/* Beim Folgen verschiebt render() selbst die Karte; dann nicht erneut rendern, sonst entsteht eine Schleife */
+/* Doppeltippen = eine Zoomstufe näher, um die Tippstelle (eigene Erkennung, weil iOS-Safari das sonst als Seitenzoom schluckt) */
+{const c=map.getContainer();let last=null;
+  c.style.touchAction='none';
+  c.addEventListener('pointerup',e=>{
+    if(e.pointerType==='mouse'||e.target.closest('.leaflet-control,.leaflet-popup'))return;
+    const t=Date.now(),p=[e.clientX,e.clientY];
+    if(last&&t-last.t<320&&Math.hypot(p[0]-last.p[0],p[1]-last.p[1])<30){
+      last=null;e.preventDefault();
+      map.setZoomAround(map.mouseEventToContainerPoint(e),Math.min(map.getMaxZoom()||19,map.getZoom()+1));
+    }else last={t,p};
+  });
+  map.on('dblclick',e=>map.setZoomAround(e.containerPoint,Math.min(map.getMaxZoom()||19,map.getZoom()+1)));}
+map.on('zoomend',()=>{paintGauges();paintPorts();paintPois();});
+map.on('moveend',()=>{const c=map.getCenter();store.set('view',{c:[c.lat,c.lng],z:map.getZoom()});if(!(state.sel&&state.sel.follow))render();paintPorts();paintPois();clearTimeout(moveT);moveT=setTimeout(()=>{if(state.src==='live')loadData();loadGauges();loadWays();loadPorts();loadPois();},450);});
+map.on('dragstart',()=>{if(state.sel&&state.sel.follow){state.sel.follow=false;const b=$('followBtn');if(b)b.setAttribute('aria-pressed','false');}});
+setInterval(()=>{if(!document.hidden){render();paintPass();}},1000);
+setInterval(()=>{loadData();loadGauges();loadWays();loadPorts();loadPois();},10000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadData();});
+$('hintX').onclick=$('hintOpen').onclick=()=>{store.set('hint',1);$('hint').hidden=true;};
+if(!store.get('hint',0))$('hint').hidden=false;
+async function restoreCache(){
+  const [sh,wy,pl]=await Promise.all([kv.get('ships'),kv.get('ways'),kv.get('places')]);
+  if(pl&&Array.isArray(pl.boxes)){
+    portData=pl.ports||[];poiData=pl.pois||[];
+    placeBoxes=pl.boxes.filter(x=>x&&x.box&&Date.now()-x.at<PORT_TTL).map(x=>({at:x.at,box:x.box,bounds:L.latLngBounds([x.box[0],x.box[1]],[x.box[2],x.box[3]])}));
+  }
+  const gs=store.get('gauges',[]);for(const g of gs)if(g&&g.number!=null)gauges.set(g.number,g);
+  if(wy&&wy.els&&wy.box&&Date.now()-wy.at<7*864e5){const net=buildNet(wy.els);if(net.edges.length){WN=net;wver++;wState='ok';wBox=L.latLngBounds([wy.box[0],wy.box[1]],[wy.box[2],wy.box[3]]);wAt=wy.at;}}
+  if(sh&&Array.isArray(sh.ships)&&sh.ships.length&&Date.now()-sh.at<3*3600*1000&&!state.ships.size){
+    for(const x of sh.ships){x.cat=catOf(x.t);x.name=x.n||'MMSI '+x.m;state.ships.set(x.m,x);}
+    state.meta={ok:true,live:true,generated:Math.floor(sh.at/1000)};state.cacheAt=sh.at;
+  }
+}
+paintPlace();paintChips();applySea();
+Promise.race([restoreCache(),new Promise(r=>setTimeout(r,1500))]).catch(()=>{}).then(()=>{render();paintGauges();paintPorts();paintPois();loadData();loadGauges();loadWays();loadPorts();loadPois();loadNews();});
+</script>
+</body>
+</html>

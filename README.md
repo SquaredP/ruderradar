@@ -26,6 +26,15 @@ Die Regatten stehen in `regatten.json`, eine Liste von Einträgen:
 
 `bis`, `ort`, `strecke` und `link` sind optional. Datum im Format JJJJ-MM-TT.
 
+## Workflows, Versionen und Notizen
+
+- **`data.yml` – Daten sammeln:** alle 10 Minuten AIS-Daten, Ergebnis als `ships.json` im Branch `data` (immer ein einziger Commit). Braucht das Secret `AISSTREAM_API_KEY`.
+- **`app.yml` – App bauen:** veröffentlicht die Seite auf GitHub Pages, nur bei Code-Änderungen auf `main`, bei Tags `v*` oder von Hand. Neue Daten lösen keinen Neubau aus.
+- **`release.yml` – Release:** ein Tag wie `v0.2.0` legt einen GitHub-Release an, Text aus dem passenden Abschnitt in `CHANGELOG.md`.
+- **`CHANGELOG.md`:** technische Änderungen je Version. **`RELEASE_NOTES.md`:** Neuerungen in Alltagssprache, die App zeigt sie unter „Was ist neu“.
+
+Neue Version: Abschnitt `[Unreleased]` in `CHANGELOG.md` in `[x.y.z] - Datum` umbenennen, Release Notes ergänzen, `app-version` in `index.html` anheben, dann `git tag vx.y.z && git push --tags`.
+
 ## Vom Schiffsradar übernommen
 
 ### Funktionen
